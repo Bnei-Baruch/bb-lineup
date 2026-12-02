@@ -48,7 +48,9 @@ async function push() {
 }
 
 function connect() {
-  const ws = new WebSocket(WS_URL);
+  // Windows silently drops packets to a closed port, so without a handshake timeout each attempt
+  // would hang for ~2 min — and we want to notice PlayDeck starting within seconds.
+  const ws = new WebSocket(WS_URL, { handshakeTimeout: 5000 });
   ws.on("open", () => { connected = true; outageLogged = false; log("connected", WS_URL); backoff = 1000; });
   ws.on("message", (m) => {
     const s = m.toString();
@@ -67,7 +69,7 @@ function connect() {
     connected = false;
     if (!outageLogged) { log("connection closed — retrying"); outageLogged = true; }
     setTimeout(connect, backoff);
-    backoff = Math.min(backoff * 2, 30000);
+    backoff = Math.min(backoff * 2, 10000);
   });
 }
 
