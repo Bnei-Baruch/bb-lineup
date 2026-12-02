@@ -38,6 +38,16 @@ model PlayoutNowPlaying {
   updatedAt     DateTime @updatedAt
 }
 
+// ─── PlayoutProjectSnapshot: clip list loaded in PlayDeck, pushed by scripts/playdeck-watcher.mjs ──
+// Single row ("current"). `json` is a slim array of clips (see PdClip in src/lib/media-check.ts).
+// Used by the pre-lesson media check to compare PlayDeck's files against the lineup.
+
+model PlayoutProjectSnapshot {
+  id        String   @id @default("current")
+  json      String
+  updatedAt DateTime @updatedAt
+}
+
 // ─── SeriesProgress: per-day snapshot of where a series stands ────────────────
 
 model SeriesProgress {
