@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
-import { todayInIsrael } from "@/lib/dates";
+import { todayInIsrael, isoToIsraelSec } from "@/lib/dates";
 import {
   checkDayMedia, flattenShidur,
   type CheckSlot, type PdClip, type ShidurItem,
@@ -56,6 +56,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ applicable: false, date: dayStr });
   }
   const when = daysAhead === 0 ? "today" : "tomorrow";
+
+  // Once today's session has finished broadcasting its media has been cleared / is no longer
+  // relevant, so a "missing" verdict would only be noise. Same 10-min grace after the nominal
+  // end as the playout matching (src/app/api/playout/current). Each session of a day has its
+  // own window. (Windows that wrap past midnight are left checked.)
+  if (when === "today" && day.broadcastStartTime && day.broadcastEndTime) {
+    const toSec = (hhmm: string) => {
+      const [h, m, s] = hhmm.split(":").map(Number);
+      return (h || 0) * 3600 + (m || 0) * 60 + (s || 0);
+    };
+    const startSec = toSec(day.broadcastStartTime);
+    const endSec = toSec(day.broadcastEndTime);
+    const nowSec = isoToIsraelSec(new Date().toISOString());
+    if (endSec > startSec && nowSec > endSec + 10 * 60) {
+      return NextResponse.json({ applicable: false, date: dayStr, reason: "ended" });
+    }
+  }
 
   const [snapshot, shidur] = await Promise.all([
     prisma.playoutProjectSnapshot.findUnique({ where: { id: "current" } }),
