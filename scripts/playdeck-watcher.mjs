@@ -27,6 +27,7 @@ let latest = null; // slim clip array
 let dirty = false;
 let lastPushAt = 0;
 let backoff = 1000;
+let outageLogged = false; // PlayDeck is only on during lives: log an outage once, not on every retry
 let connected = false; // only push while the socket is open, so a dead link goes stale in the app
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -48,7 +49,7 @@ async function push() {
 
 function connect() {
   const ws = new WebSocket(WS_URL);
-  ws.on("open", () => { connected = true; log("connected", WS_URL); backoff = 1000; });
+  ws.on("open", () => { connected = true; outageLogged = false; log("connected", WS_URL); backoff = 1000; });
   ws.on("message", (m) => {
     const s = m.toString();
     if (!s.startsWith("project|")) return;
@@ -61,10 +62,10 @@ function connect() {
       log("bad project message", e.message);
     }
   });
-  ws.on("error", (e) => log("ws error", e.message));
+  ws.on("error", (e) => { if (!outageLogged) { log("PlayDeck unreachable (", e.message, ") — retrying quietly"); outageLogged = true; } });
   ws.on("close", () => {
     connected = false;
-    log(`closed, retrying in ${backoff / 1000}s`);
+    if (!outageLogged) { log("connection closed — retrying"); outageLogged = true; }
     setTimeout(connect, backoff);
     backoff = Math.min(backoff * 2, 30000);
   });
