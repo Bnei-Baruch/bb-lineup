@@ -98,9 +98,10 @@ export async function nextContentSlot(prisma: PrismaClient, dayId: string, sortO
 }
 
 /** Runs adjustScriptToNext over every narrator slot of a day (after apply-day created them). */
-export async function adjustNarratorScripts(prisma: PrismaClient, dayId: string): Promise<number> {
+export async function adjustNarratorScripts(prisma: PrismaClient, dayId: string, skipSlotIds: ReadonlySet<string> = new Set()): Promise<number> {
   const slots = await prisma.lineupSlot.findMany({
-    where: { dayId, parentSlotId: null, slotType: { in: NARRATOR_TYPES } },
+    // slots that were already in the day (maybe hand-edited) are left alone
+    where: { dayId, parentSlotId: null, slotType: { in: NARRATOR_TYPES }, id: { notIn: Array.from(skipSlotIds) } },
     orderBy: { sortOrder: "asc" },
     select: { id: true, sortOrder: true, narratorScript: true },
   });

@@ -4,6 +4,7 @@ import { computeDayTotalSec, timeToSeconds } from "@/lib/day-budget";
 import { timecodeToSeconds } from "@/lib/timecodes";
 import { isMainSlot, SLOT_TYPE_LABELS, SlotType, TemplateItemV2 } from "@/types";
 import { holidayCatalogue, holidayKeysFrom } from "@/lib/km-tags";
+import { slotLessonLiteSelect } from "@/lib/slot-includes";
 
 // Read-only projection of future days: what the regular program (rule-set day templates +
 // running series) would put on each day, overlaid with special events. Never writes and never
@@ -295,7 +296,7 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
             slots: {
               where: { parentSlotId: null },
               orderBy: { sortOrder: "asc" },
-              include: { lesson: { select: { id: true, sourceRef: true, seriesId: true, recordingDate: true, startTimecode: true, endTimecode: true, videoDurationSec: true } } },
+              include: { lesson: { select: slotLessonLiteSelect } },
             },
           },
         },

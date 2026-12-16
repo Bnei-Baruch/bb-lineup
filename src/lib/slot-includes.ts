@@ -36,6 +36,17 @@ export async function withPartTypeLabels<T extends { partType?: string | null }>
   return slots.map((s) => ({ ...s, partTypeLabel: templateLabel(templates, s.partType) }));
 }
 
+/** Lean lesson select for read-only projections (planning): just what timing and series matching need. */
+export const slotLessonLiteSelect = {
+  id: true,
+  sourceRef: true,
+  seriesId: true,
+  recordingDate: true,
+  startTimecode: true,
+  endTimecode: true,
+  videoDurationSec: true,
+} as const;
+
 /** Shared Prisma include/select for slots with lessons — used across API routes */
 export const slotWithLessonInclude = {
   lesson: {

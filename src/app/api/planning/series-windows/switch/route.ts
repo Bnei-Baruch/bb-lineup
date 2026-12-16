@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { addDays, todayInIsrael } from "@/lib/dates";
+import { addDays, isValidDay, todayInIsrael } from "@/lib/dates";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_RE = { test: (s: unknown) => isValidDay(s) };
 
 /** "From <date>, <toSeries> replaces <fromSeries>": closes fromSeries the day before and opens
  *  toSeries from <date> (open-ended). A series without windows is "active by default", so the
@@ -20,7 +20,9 @@ export async function POST(req: NextRequest) {
     // the incoming series takes over the template slots the outgoing one filled (or filled itself as a replacement)
     const fromWins = await tx.seriesWindow.findMany({ where: { seriesId: fromSeriesId } });
     if (fromWins.length === 0) {
-      if (dayBefore >= today) await tx.seriesWindow.create({ data: { seriesId: fromSeriesId, startDate: today, endDate: dayBefore } });
+      // For a switch today (or earlier) the closing window starts at dayBefore, so it still ends before
+      // the switch and the outgoing series is inactive from the switch date on.
+      await tx.seriesWindow.create({ data: { seriesId: fromSeriesId, startDate: dayBefore < today ? dayBefore : today, endDate: dayBefore } });
     } else {
       for (const w of fromWins) {
         if (w.startDate >= switchDay) await tx.seriesWindow.delete({ where: { id: w.id } });

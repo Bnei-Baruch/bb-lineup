@@ -32,6 +32,18 @@ export async function POST(req: NextRequest) {
   if (series?.consumptionMode !== "continuous") return NextResponse.json({ error: "only continuous series have an order" }, { status: 400 });
   const found = await prisma.lesson.count({ where: { id: { in: lessonIds }, seriesId, lineupSlots: { none: {} }, parts: { none: {} } } });
   if (found !== lessonIds.length) return NextResponse.json({ error: "some lessons are not unaired lessons of this series" }, { status: 400 });
-  await prisma.$transaction(lessonIds.map((id: string, i: number) => prisma.lesson.update({ where: { id }, data: { collectionOrder: i + 1 } })));
-  return NextResponse.json({ ok: true, count: lessonIds.length });
+  // The listed lessons are re-ordered among the positions they already occupy in the series' whole
+  // remaining sequence (lessons with parts or already partly aired keep theirs), and the whole sequence is
+  // renumbered 1..N so every key is comparable with the others.
+  const all = await prisma.lesson.findMany({
+    where: { seriesId, approvalStatus: { not: "used" } },
+    select: { id: true, collectionOrder: true, broadcastDate: true, recordingDate: true },
+  });
+  all.sort((a, b) => orderKey(a) - orderKey(b) || a.id.localeCompare(b.id));
+  const listed = new Set<string>(lessonIds);
+  const slots = all.map((l, i) => (listed.has(l.id) ? i : -1)).filter((i) => i >= 0);
+  const sequence = all.map((l) => l.id);
+  slots.forEach((pos, k) => { sequence[pos] = lessonIds[k]; });
+  await prisma.$transaction(sequence.map((id, i) => prisma.lesson.update({ where: { id }, data: { collectionOrder: i + 1 } })));
+  return NextResponse.json({ ok: true, count: sequence.length });
 }

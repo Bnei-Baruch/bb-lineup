@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { isValidDay } from "@/lib/dates";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_RE = { test: (s: unknown) => isValidDay(s) };
 const day = (s: string) => new Date(s + "T00:00:00.000Z");
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

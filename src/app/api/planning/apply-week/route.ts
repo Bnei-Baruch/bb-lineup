@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildPlan, DayPlan, MainPart } from "@/lib/planning";
-import { addDays, isoDay, parseWeekParam, todayInIsrael, toWeekStart } from "@/lib/dates";
+import { addDays, isoDay, isValidDay, parseWeekParam, todayInIsrael, toWeekStart } from "@/lib/dates";
 import { createLessonSlots, ensureLineup } from "@/lib/lineup";
 import { applySongSheet, parseSongSheet, sheetCsvUrl } from "@/lib/songs-sheet";
 import { POST as applyDay } from "@/app/api/lineup-rules/[id]/apply-day/route";
@@ -33,7 +33,7 @@ function eventTitle(e: DayPlan["events"][number]) {
  */
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  if (typeof body.weekStart !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.weekStart)) {
+  if (!isValidDay(body.weekStart)) {
     return NextResponse.json({ error: "weekStart (YYYY-MM-DD) required" }, { status: 400 });
   }
   const dryRun = body.dryRun !== false; // dry-run unless explicitly committed

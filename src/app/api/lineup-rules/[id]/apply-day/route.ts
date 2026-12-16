@@ -267,6 +267,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const maxSlot = await prisma.lineupSlot.findFirst({ where: { dayId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
   const insertOffset = (maxSlot?.sortOrder ?? -1) + 1;
   let sortOrder = insertOffset;
+  // narrator slots that existed before this apply keep their (possibly hand-edited) text
+  const preexistingIds = new Set((await prisma.lineupSlot.findMany({ where: { dayId }, select: { id: true } })).map((s) => s.id));
   let created = 0;
 
   // Once the human's pickable choice(s) are known, whatever's left over (the chosen lesson rarely
@@ -546,6 +548,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     `;
   }
 
-  await adjustNarratorScripts(prisma, dayId);
+  await adjustNarratorScripts(prisma, dayId, preexistingIds);
   return NextResponse.json({ created, contentStartIndex, contentCutoffIndex });
 }
