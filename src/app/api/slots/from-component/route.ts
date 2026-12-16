@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { syncDayReviewSafe } from "@/lib/review";
 import { slotWithLessonInclude, withLessonTimecodes, withPartTypeLabels } from "@/lib/slot-includes";
 
 export async function POST(req: NextRequest) {
@@ -51,6 +52,8 @@ export async function POST(req: NextRequest) {
     },
     include: slotWithLessonInclude,
   });
+
+  await syncDayReviewSafe(dayId);
 
   const [enriched] = await withPartTypeLabels(await withLessonTimecodes(prisma, [slot]));
   return NextResponse.json(enriched, { status: 201 });

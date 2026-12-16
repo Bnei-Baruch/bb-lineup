@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { syncDayReviewSafe } from "@/lib/review";
 import { slotWithLessonInclude, withLessonTimecodes, withPartTypeLabels } from "@/lib/slot-includes";
 import { parseKmUid, fetchContentUnit } from "@/lib/km-client";
 import { syncBroadcastDateOnPlacement } from "@/lib/broadcast-date";
@@ -84,6 +85,7 @@ export async function POST(req: NextRequest) {
   });
 
   await syncBroadcastDateOnPlacement(dayId, slot.lessonId, slot.lessonPartId);
+  await syncDayReviewSafe(dayId);
 
   const [enriched] = await withPartTypeLabels(await withLessonTimecodes(prisma, [slot]));
   return NextResponse.json(enriched, { status: 201 });

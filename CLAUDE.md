@@ -69,6 +69,10 @@ Central type definitions and constants shared between client and server:
 - Composite types: `SlotWithLesson`, `DayWithSlots`, `LineupWithDays` — these mirror the Prisma include shapes in `slot-includes.ts`
 - `ApprovalStatus`, `ComponentCategory`, `TransitionType`
 
+### Weekly review (`/review/[weekStart]`)
+
+One-table week view for checking lessons. Three independent review kinds stored in `ReviewMark` (`src/lib/review.ts`): `content` (top row, approved/rejected, note only when rejected), `censorship` (part 1/2: approved/progress/edited), `technical` (part 1: checked + note). Marking needs Keycloak realm role `lineup_reviewer` or `lineup_admin` (`useAuth().canReview`); the API can't verify roles (shared `x-api-token`), so this is UI-enforced. `syncDayReview(dayId)` diffs a day's lesson content against `DayFingerprint`, records `LineupChange` rows (orange labels) and resets the content approval; it is called from the slot write routes and on every week load.
+
 ### Frontend Component Layout
 
 - `src/components/ui/` — primitive UI components (shadcn-style)

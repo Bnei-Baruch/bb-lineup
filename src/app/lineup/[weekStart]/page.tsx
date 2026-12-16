@@ -10,6 +10,9 @@ import { WeekAIButton } from "@/components/ai/WeekAIButton";
 import { ApplyTemplateDialog } from "@/components/lineup/ApplyTemplateDialog";
 import { AdminOnly } from "@/components/providers/AdminOnly";
 import { LineupWithDays } from "@/types";
+import { openChangesByDay } from "@/lib/review";
+import { CHANGE_LABELS, type ChangeKind } from "@/types/review";
+import { DAY_NAMES } from "@/lib/dates";
 import Link from "next/link";
 import { buttonVariants } from "@/lib/button-variants";
 import { BookOpen } from "lucide-react";
@@ -42,7 +45,8 @@ export default async function WeekPage({ params }: { params: Promise<{ weekStart
     }),
   ]);
 
-  await ensureLineup(prisma, parseWeekParam(weekStart));
+  const { id: lineupId } = await ensureLineup(prisma, parseWeekParam(weekStart));
+  const openChanges = await openChangesByDay(lineupId).catch(() => ({} as Record<number, string[]>));
   const lineup = (await prisma.lineup.findUnique({
     where: { weekStart: toWeekStart(parseWeekParam(weekStart)) },
     include: weekInclude,
@@ -143,6 +147,15 @@ export default async function WeekPage({ params }: { params: Promise<{ weekStart
           </div>
         </AdminOnly>
       </div>
+
+      {Object.keys(openChanges).length > 0 && (
+        <Link href={`/review/${weekStart}`} className="block rounded-md border border-orange-300 bg-orange-100 px-3 py-1.5 text-sm font-semibold text-orange-800 hover:bg-orange-200">
+          שינויים שטרם אושרו בבדיקה השבועית:{" "}
+          {Object.entries(openChanges)
+            .map(([dow, kinds]) => `${DAY_NAMES[Number(dow)]} — ${Array.from(new Set(kinds)).map((k) => CHANGE_LABELS[k as ChangeKind]).join(", ")}`)
+            .join(" · ")}
+        </Link>
+      )}
 
       <div className="pb-4">
         <WeekGrid lineup={data} />

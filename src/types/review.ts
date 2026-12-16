@@ -1,0 +1,95 @@
+// Types shared between the review API/server loader and the review UI (all values pre-formatted).
+
+export type ReviewKind = "content" | "censorship" | "technical";
+
+export const CONTENT_STATUSES = ["approved", "rejected"] as const;
+export const CENSORSHIP_STATUSES = ["approved", "progress", "edited"] as const;
+
+export const CENSORSHIP_LABELS: Record<string, string> = {
+  approved: "מאושר",
+  progress: "בטיפול",
+  edited: "מצונזר וערוך",
+};
+
+export type ChangeKind = "replaced" | "added" | "media_updated" | "times_updated";
+
+export const CHANGE_LABELS: Record<ChangeKind, string> = {
+  replaced: "הוחלף שיעור",
+  added: "נוסף שיעור",
+  media_updated: "עודכנו הקלטה או קישורים",
+  times_updated: "עודכנו זמנים",
+};
+
+export interface ReviewMarkView {
+  status: string | null;
+  checked: boolean | null;
+  note: string | null;
+  markedBy: string;
+  markedAt: string; // ISO
+  stale: boolean;
+}
+
+export interface ReviewChangeView {
+  id: string;
+  kind: ChangeKind;
+  part: number;
+  previous: string | null; // human readable "what it was before"
+  createdAt: string; // ISO
+}
+
+export interface ReviewLinks {
+  article?: string | null;
+  video?: string | null;
+  transcript?: string | null;
+}
+
+export interface ReviewPart1 {
+  title: string | null;
+  articleName: string | null;
+  articlePage: string | null;
+  articleDate: string | null; // DD.MM.YYYY
+  readingDur: string | null; // HH:MM:SS
+  recordedDur: string | null;
+  workshopDur: string | null;
+  links: ReviewLinks;
+  censorship: ReviewMarkView | null;
+  technical: ReviewMarkView | null;
+}
+
+export interface ReviewPart2 {
+  title: string | null;
+  source: string | null; // source / lesson / date
+  hostNames: string;
+  hostSlotIds: string[];
+  hostTimes: string[]; // HH:MM:SS per host block
+  recordedDur: string | null;
+  links: ReviewLinks;
+  censorship: ReviewMarkView | null;
+}
+
+export interface ReviewColumn {
+  key: string; // `${dayOfWeek}-${sessionIndex}`
+  dayId: string | null;
+  dayOfWeek: number;
+  sessionIndex: number;
+  title: string; // "ראשון", "שבת בוקר", ...
+  date: string; // DD.MM.YYYY
+  prepared: boolean; // has any slots
+  content: ReviewMarkView | null;
+  part1: ReviewPart1 | null;
+  part2: ReviewPart2 | null;
+  hostsPlusRecordedDur: string | null;
+  endTime: string | null; // HH:MM:SS
+  /** seconds relative to the target end time: >0 means over the target (חריגה), <0 means missing (חסר) */
+  overSec: number | null;
+  changes: ReviewChangeView[];
+}
+
+export interface WeekReview {
+  weekStart: string; // YYYY-MM-DD
+  rangeLabel: string; // "27.12.2026–02.01.2027"
+  startTime: string; // "02:40"
+  targetEnd: string; // "05:20"
+  columns: ReviewColumn[];
+  hasOpenChanges: boolean;
+}

@@ -249,6 +249,8 @@ model LineupDay {
 
   slots              LineupSlot[]
   seriesProgress     SeriesProgress[]
+  reviewMarks        ReviewMark[]
+  changes            LineupChange[]
 
   @@unique([lineupId, dayOfWeek, sessionIndex])
 }
@@ -398,4 +400,50 @@ model SeriesWindow {
   createdAt DateTime  @default(now())
 
   @@index([seriesId])
+}
+
+// ─── Weekly review ("בדיקה שבועית") ───────────────────────────────────────────
+// One row per (day/session, review kind, part). Kinds:
+//   content    — whole-lesson approval (status approved|rejected; note only when rejected)
+//   censorship — per part 1/2 transcript censorship (status approved|progress|edited)
+//   technical  — part 1 only; `checked` + optional note
+// `fingerprint` is the day's content fingerprint at marking time; a mismatch means the lesson changed.
+model ReviewMark {
+  id          String    @id @default(cuid())
+  dayId       String
+  day         LineupDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  kind        String
+  part        Int       @default(0)
+  status      String?
+  checked     Boolean?
+  note        String?
+  markedBy    String
+  markedAt    DateTime  @default(now())
+  fingerprint String?
+  /// content marks only: set when the lesson changed after marking ("השיעור השתנה, יש לבדוק שוב")
+  stale       Boolean   @default(false)
+
+  @@unique([dayId, kind, part])
+}
+
+// A change made to a day's lesson, shown as an orange label until the lesson is approved.
+model LineupChange {
+  id        String    @id @default(cuid())
+  dayId     String
+  day       LineupDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  kind      String    // replaced | added | media_updated | times_updated
+  part      Int       @default(0)
+  previous  String?   // JSON snapshot of what was there before (replaced)
+  createdAt DateTime  @default(now())
+  clearedAt DateTime?
+
+  @@index([dayId])
+}
+
+// Per-day fingerprint of review-relevant content, kept to detect changes between slot writes.
+model DayFingerprint {
+  dayId       String   @id
+  fingerprint String
+  snapshot    String   // JSON: {parts:[{part, label, source}]}
+  updatedAt   DateTime @updatedAt
 }

@@ -2,6 +2,7 @@ import { adjustNarratorScripts } from "@/lib/article-intro";
 import { NextRequest, NextResponse } from "next/server";
 import { Lesson, LessonPart } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { syncDayReviewSafe } from "@/lib/review";
 import { computeRemainingForPickableSec, distributeSlack } from "@/lib/day-budget";
 import { getNextLessonForSeries, getBestFitCandidates, findLessonAssignedForDate, NextLessonResult, PickableCandidate } from "@/lib/series-consumption";
 import { secondsToTimecode, timecodeToSeconds } from "@/lib/timecodes";
@@ -549,5 +550,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   await adjustNarratorScripts(prisma, dayId, preexistingIds);
+  await syncDayReviewSafe(dayId);
   return NextResponse.json({ created, contentStartIndex, contentCutoffIndex });
 }
