@@ -71,3 +71,34 @@ export function timeOfDayLabel(time: string | null | undefined): { he: string; e
   if (hour < 21) return { he: "ערב", en: "Evening" };
   return { he: "לילה", en: "Night" };
 }
+
+/** YYYY-MM-DD of a UTC-midnight date */
+export function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Add whole days to a UTC-midnight date */
+export function addDays(date: Date, days: number): Date {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+/** First (UTC midnight) and last day of the month containing `date` */
+export function monthRange(date: Date): { from: Date; to: Date } {
+  const from = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  const to = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+  return { from, to };
+}
+
+/** Jan 1 – Dec 31 of the year containing `date` */
+export function yearRange(date: Date): { from: Date; to: Date } {
+  const y = date.getUTCFullYear();
+  return { from: new Date(Date.UTC(y, 0, 1)), to: new Date(Date.UTC(y, 11, 31)) };
+}
+
+/** Sunday-start week range containing `date` */
+export function weekRange(date: Date): { from: Date; to: Date } {
+  const from = toWeekStart(date);
+  return { from, to: addDays(from, 6) };
+}

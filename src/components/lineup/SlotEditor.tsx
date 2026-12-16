@@ -35,6 +35,25 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
   const [savingComponent, setSavingComponent] = useState(false);
   const [componentSaved, setComponentSaved] = useState<string | null>(null);
   const [fetchingLikutim, setFetchingLikutim] = useState(false);
+  const [genIntro, setGenIntro] = useState(false);
+  const [introError, setIntroError] = useState<string | null>(null);
+
+  async function generateIntro() {
+    if (!slot.id) return;
+    setGenIntro(true); setIntroError(null);
+    try {
+      const r = await fetch(`/api/slots/${slot.id}/article-intro`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ script: form.narratorScript }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "שגיאה");
+      set("narratorScript", d.text);
+    } catch (e) {
+      setIntroError(e instanceof Error ? e.message : "שגיאה");
+    } finally {
+      setGenIntro(false);
+    }
+  }
   const [templateOptions, setTemplateOptions] = useState<{ id: string; label: string }[]>([]);
 
   useEffect(() => {
@@ -285,7 +304,15 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
 
             {/* Content / narrator script — shown for all types */}
             <Field label={hasNarrator ? "תוכן / טקסט קריין" : "תוכן"}>
-              <Textarea rows={3} value={form.narratorScript} onChange={(e) => set("narratorScript", e.target.value)} />
+              <Textarea rows={hasNarrator ? 6 : 3} value={form.narratorScript} onChange={(e) => set("narratorScript", e.target.value)} />
+              {hasNarrator && slot.id && (
+                <div className="mt-1 flex items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={generateIntro} disabled={genIntro}>
+                    {genIntro && <Loader2 className="h-3 w-3 animate-spin" />} התאם לשיעור / מאמר הבא
+                  </Button>
+                  {introError && <span className="text-xs text-red-600">{introError}</span>}
+                </div>
+              )}
             </Field>
 
             {/* Transition type */}

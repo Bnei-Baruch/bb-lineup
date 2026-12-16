@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useMemo, Fragment } from "react";
+import { useKmTags, parseTagIds } from "./TagPicker";
+import { useState, useMemo, useEffect, Fragment } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { StatusBadge, STATUS_CONFIG } from "./StatusBadge";
 import { Input } from "@/components/ui/input";
@@ -32,6 +34,7 @@ interface LessonRow {
   startTimecode: string | null;
   endTimecode: string | null;
   tags: string | null;
+  kmTagIds?: string | null;
   kmPageLink: string | null;
   articleSourceLink: string | null;
   transcriptionLink: string | null;
@@ -123,15 +126,32 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
   const pastSet = useMemo(() => new Set(pastSlotIds), [pastSlotIds]);
 
   // Filters
-  const [q, setQ] = useState("");
-  const [filterSeries, setFilterSeries] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
-  const [filterUsed, setFilterUsed] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [durMin, setDurMin] = useState("");
-  const [durMax, setDurMax] = useState("");
-  const [showFilters, setShowFilters] = useState(false);
+  // Filters live in the URL (?q=&series=&status=&used=&tag=&from=&to=&min=&max=) so a filtered view can be shared as a link.
+  const params = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
+  const [filterSeries, setFilterSeries] = useState(params.get("series") ?? "");
+  const [filterStatus, setFilterStatus] = useState(params.get("status") ?? "");
+  const [filterUsed, setFilterUsed] = useState(params.get("used") ?? "");
+  const [dateFrom, setDateFrom] = useState(params.get("from") ?? "");
+  const [dateTo, setDateTo] = useState(params.get("to") ?? "");
+  const [durMin, setDurMin] = useState(params.get("min") ?? "");
+  const [durMax, setDurMax] = useState(params.get("max") ?? "");
+  const [filterTag, setFilterTag] = useState(params.get("tag") ?? "");
+  const [showFilters, setShowFilters] = useState(["series", "status", "used", "tag", "from", "to", "min", "max"].some((k) => params.get(k)));
+  const { tags: kmCatalogue } = useKmTags();
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const set = (k: string, v: string) => (v ? url.searchParams.set(k, v) : url.searchParams.delete(k));
+    set("q", q); set("series", filterSeries); set("status", filterStatus); set("used", filterUsed); set("tag", filterTag);
+    set("from", dateFrom); set("to", dateTo); set("min", durMin); set("max", durMax);
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [q, filterSeries, filterStatus, filterUsed, filterTag, dateFrom, dateTo, durMin, durMax]);
+  // only tags that at least one lesson carries, with counts, so the filter never offers an empty result
+  const tagOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const l of lessons) for (const id of parseTagIds(l.kmTagIds)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return kmCatalogue.filter((t) => counts.has(t.id)).map((t) => ({ ...t, count: counts.get(t.id)! }));
+  }, [lessons, kmCatalogue]);
 
   // Selection
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -158,7 +178,7 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
     }
   }
 
-  const activeFilterCount = [filterSeries, filterStatus, filterUsed, dateFrom, dateTo, durMin, durMax]
+  const activeFilterCount = [filterSeries, filterStatus, filterUsed, filterTag, dateFrom, dateTo, durMin, durMax]
     .filter(Boolean).length;
 
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -169,6 +189,7 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
           !l.narratorName?.includes(q) && !l.tags?.includes(q) && !l.series?.name.includes(q)) return false;
       if (filterSeries && l.series?.id !== filterSeries) return false;
       if (filterStatus && l.approvalStatus !== filterStatus) return false;
+      if (filterTag && !parseTagIds(l.kmTagIds).includes(filterTag)) return false;
       const bd = l.broadcastDate ? new Date(l.broadcastDate).toISOString().slice(0, 10) : null;
       if (filterUsed === "future" && (!bd || bd < today)) return false;
       if (filterUsed === "past" && (!bd || bd >= today)) return false;
@@ -212,7 +233,7 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
     }
 
     return result;
-  }, [lessons, q, filterSeries, filterStatus, filterUsed, dateFrom, dateTo, durMin, durMax, today, sortKey, sortDesc]);
+  }, [lessons, q, filterSeries, filterStatus, filterUsed, filterTag, dateFrom, dateTo, durMin, durMax, today, sortKey, sortDesc]);
 
   const allFilteredIds = filtered.map((l) => l.id);
   const allSelected = allFilteredIds.length > 0 && allFilteredIds.every((id) => selected.has(id));
@@ -231,7 +252,7 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
   }
 
   function clearFilters() {
-    setFilterSeries(""); setFilterStatus(""); setFilterUsed("");
+    setFilterSeries(""); setFilterStatus(""); setFilterUsed(""); setFilterTag("");
     setDateFrom(""); setDateTo(""); setDurMin(""); setDurMax("");
   }
 
@@ -289,6 +310,17 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
               <option value="pending">ממתין</option>
               <option value="approved">מאושר</option>
               <option value="used">שודר</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted-foreground">תגית</label>
+            <select
+              value={filterTag}
+              onChange={(e) => setFilterTag(e.target.value)}
+              className="w-full h-8 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="">הכל</option>
+              {tagOptions.map((t) => <option key={t.id} value={t.id}>{t.label} ({t.count})</option>)}
             </select>
           </div>
           <div className="space-y-1">
@@ -560,11 +592,15 @@ export function LessonTable({ lessons, seriesList, currentSlotIds, pastSlotIds, 
                           }
                         </span>
                       );
-                    })() : null}
+                    })() : (
+                      <span className="inline-flex w-fit items-center gap-1 rounded border border-red-300 bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700" title="לשיעור אין קובץ וידאו/אודיו עם משך ב-KabbalaMedia, ולכן הוא לא ישובץ אוטומטית">
+                        <Video className="h-3 w-3" />אין וידאו
+                      </span>
+                    )}
                     {l.articleReadingSec ? (
                       <span className="flex items-center gap-1 text-xs"><BookOpen className="h-3 w-3 text-muted-foreground" />{formatDurationSec(l.articleReadingSec)}</span>
                     ) : null}
-                    {!l.videoDurationSec && !l.articleReadingSec && "—"}
+                    
                   </div>
                 </td>
                 <td className="px-4 py-3 tabular-nums">

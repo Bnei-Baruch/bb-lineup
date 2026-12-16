@@ -14,7 +14,10 @@ export function slimProject(project) {
   for (const ch of project?.Channel ?? []) {
     for (const b of ch.Block ?? []) {
       for (const c of b.Clip ?? []) {
-        const cut = c.CutOut > c.CutIn ? c.CutOut - c.CutIn : null;
+        // In/out marks set in PlayDeck (seconds into the file). CutOutRelative=true means CutOut is
+        // not an absolute position — its exact meaning isn't confirmed, so those marks are ignored.
+        const hasMarks = c.CutOut > c.CutIn && c.CutOutRelative !== true;
+        const cut = hasMarks ? c.CutOut - c.CutIn : null;
         clips.push({
           channel: ch.ChannelName ?? "",
           block: b.Name ?? "",
@@ -23,6 +26,8 @@ export function slimProject(project) {
           name: c.Name ?? "",
           fileName: c.FileName ?? "",
           durationSec: cut ?? clockToSec(c.DurationString),
+          cutIn: hasMarks ? c.CutIn : null,
+          cutOut: hasMarks ? c.CutOut : null,
           fileSize: typeof c.FileSize === "number" ? c.FileSize : null,
           canPlay: c.CanPlay !== false,
         });

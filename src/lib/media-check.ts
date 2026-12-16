@@ -13,6 +13,7 @@
  */
 import { LESSON_SLOT_TYPES, SlotWithLesson } from "@/types";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
+import { timecodeToSeconds } from "@/lib/timecodes";
 import { parseKmUid } from "@/lib/km-client";
 
 // ─── Inputs ──────────────────────────────────────────────────────────────────
@@ -26,6 +27,9 @@ export interface PdClip {
   name: string;
   fileName: string;
   durationSec: number | null;
+  /** In/out marks set in PlayDeck, seconds into the file; null/absent = no marks (older snapshots lack them). */
+  cutIn?: number | null;
+  cutOut?: number | null;
   fileSize: number | null;
   canPlay: boolean;
 }
@@ -45,21 +49,26 @@ export interface CheckSlot {
   slotType: string;
   label: string | null;
   mediaCode: string | null;
+  startTimecode?: string | null;
+  endTimecode?: string | null;
   lesson: {
     kmPageLink: string | null;
     recordingDate: string | Date | null;
     sourceRef: string | null;
+    startTimecode?: string | null;
+    endTimecode?: string | null;
   } | null;
 }
 
 // ─── Outputs ─────────────────────────────────────────────────────────────────
 
-export type PlaydeckState = "found" | "missing" | "duration_mismatch" | "file_problem" | "ambiguous";
+export type PlaydeckState = "found" | "missing" | "duration_mismatch" | "marks_mismatch" | "file_problem" | "ambiguous";
 export type ShidurState = "found" | "not_found" | "unavailable";
 export type SlotCheckState =
   | "ok"
   | "missing"
   | "duration_mismatch"
+  | "marks_mismatch"  // length fits but PlayDeck's in/out marks differ from the lineup's cut
   | "file_problem"
   | "ambiguous"
   | "name_mismatch"   // song: number matches but the name does not (warn)
@@ -157,6 +166,28 @@ export function flattenShidur(data: unknown): ShidurItem[] {
 
 // ─── Lesson matching ─────────────────────────────────────────────────────────
 
+/** ±2s on each in/out mark — PlayDeck stores them as seconds, the lineup as H:MM:SS. */
+const MARK_TOLERANCE_SEC = 2;
+
+/** The cut the lineup expects (seconds into the recording), or null when the whole file plays.
+ *  Same precedence as slotEffectiveDuration: the slot's own timecodes win over the lesson's. */
+function expectedCut(slot: CheckSlot): { inSec: number; outSec: number } | null {
+  const hasSlotTC = slot.startTimecode && slot.endTimecode;
+  const inTC = hasSlotTC ? slot.startTimecode : slot.lesson?.startTimecode;
+  const outTC = hasSlotTC ? slot.endTimecode : slot.lesson?.endTimecode;
+  if (!inTC || !outTC) return null;
+  const inSec = timecodeToSeconds(inTC);
+  const outSec = timecodeToSeconds(outTC);
+  return outSec > inSec ? { inSec, outSec } : null;
+}
+
+/** Do PlayDeck's marks match the expected cut? A clip with no marks can't be compared (it may be a
+ *  pre-cut file whose length already matched), so it passes. */
+function marksMatch(clip: PdClip, cut: { inSec: number; outSec: number }): boolean {
+  if (clip.cutIn == null || clip.cutOut == null) return true;
+  return Math.abs(clip.cutIn - cut.inSec) <= MARK_TOLERANCE_SEC && Math.abs(clip.cutOut - cut.outSec) <= MARK_TOLERANCE_SEC;
+}
+
 function checkLessonInPlaydeck(
   slot: CheckSlot,
   expectedSec: number,
@@ -185,10 +216,14 @@ function checkLessonInPlaydeck(
     // Several files share the date and length — if exactly one is playable prefer it, else ambiguous.
     const playable = inTolerance.filter((c) => c.canPlay && c.fileSize !== 0);
     if (playable.length !== 1) return { state: "ambiguous", clip: inTolerance[0], clipSec: inTolerance[0].durationSec };
+    const cut = expectedCut(slot);
+    if (cut && !marksMatch(playable[0], cut)) return { state: "marks_mismatch", clip: playable[0], clipSec: playable[0].durationSec };
     return { state: "found", clip: playable[0], clipSec: playable[0].durationSec };
   }
   const clip = inTolerance[0];
   if (!clip.canPlay || clip.fileSize === 0) return { state: "file_problem", clip, clipSec: clip.durationSec };
+  const cut = expectedCut(slot);
+  if (cut && !marksMatch(clip, cut)) return { state: "marks_mismatch", clip, clipSec: clip.durationSec };
   return { state: "found", clip, clipSec: clip.durationSec };
 }
 
@@ -332,6 +367,7 @@ export function checkDayMedia(
       state = "unknown";
       detail = `אין גישה לפלייליסטים — ב-PlayDeck: ${
         playdeck.state === "duration_mismatch" ? "אורך שונה"
+          : playdeck.state === "marks_mismatch" ? "סימוני in/out שונים"
           : playdeck.state === "file_problem" ? "קובץ לא תקין"
           : playdeck.state === "ambiguous" ? "כמה קבצים מתאימים"
           : "לא נמצא"
@@ -339,6 +375,10 @@ export function checkDayMedia(
     } else if (playdeck.state === "duration_mismatch") {
       state = "duration_mismatch";
       detail = `אורך שונה: בלינאפ ${fmt(expectedSec)}, ב-PlayDeck ${fmt(playdeck.clipSec)} (${playdeck.clip?.name})`;
+    } else if (playdeck.state === "marks_mismatch") {
+      const cut = expectedCut(slot);
+      state = "marks_mismatch";
+      detail = `סימוני in/out שונים: בלינאפ ${fmt(cut?.inSec)}–${fmt(cut?.outSec)}, ב-PlayDeck ${fmt(playdeck.clip?.cutIn)}–${fmt(playdeck.clip?.cutOut)} (${playdeck.clip?.name})`;
     } else if (playdeck.state === "file_problem") {
       state = "file_problem";
       detail = `הקובץ ב-PlayDeck לא תקין: ${playdeck.clip?.name}`;
@@ -363,7 +403,7 @@ export function checkDayMedia(
 
 export function summarize(results: SlotCheck[], avail: SourceAvailability): OverallState {
   if (!avail.playdeck && !avail.shidur) return "unknown";
-  const problem = new Set<SlotCheckState>(["missing", "duration_mismatch", "file_problem", "ambiguous"]);
+  const problem = new Set<SlotCheckState>(["missing", "duration_mismatch", "marks_mismatch", "file_problem", "ambiguous"]);
   if (results.some((r) => problem.has(r.state))) return "problem";
   if (results.some((r) => r.state === "unknown")) return "unknown";
   if (results.some((r) => r.state === "name_mismatch" || r.state === "no_media_code")) return "warn";

@@ -39,7 +39,7 @@ export function useMediaCheck(dayId: string): MediaCheckData | null {
   return data;
 }
 
-const PROBLEM_STATES = new Set<SlotCheckState>(["missing", "duration_mismatch", "file_problem", "ambiguous"]);
+const PROBLEM_STATES = new Set<SlotCheckState>(["missing", "duration_mismatch", "marks_mismatch", "file_problem", "ambiguous"]);
 
 type Tone = "ok" | "warn" | "problem" | "unknown";
 function toneOf(state: SlotCheckState): Tone {

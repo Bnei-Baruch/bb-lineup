@@ -21,6 +21,8 @@ export interface KmContentUnit {
   duration: number;
   files?: KmFile[];
   sources?: string[];
+  /** KabbalaMedia tag ids (holiday etc.) */
+  tags?: string[];
 }
 
 export interface KmSourceNode {

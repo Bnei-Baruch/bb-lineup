@@ -1,3 +1,4 @@
+import { adjustNarratorScripts } from "@/lib/article-intro";
 import { NextRequest, NextResponse } from "next/server";
 import { Lesson, LessonPart } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -36,7 +37,8 @@ async function resolveAll(
   contentStartIndex: number | null,
   contentCutoffIndex: number | null,
   targetDate: Date | null,
-  dayId: string
+  dayId: string,
+  skipItemIndexes: ReadonlySet<number> = new Set()
 ): Promise<{ resolved: ResolvedItem[]; remainingForPickableSec: number | null; liveInWindow: { index: number; authoredSec: number }[] }> {
   const resolved: ResolvedItem[] = [];
   // Matches DayTimeSummary exactly: pre-content time reduces the window, content-window time is
@@ -62,6 +64,8 @@ async function resolveAll(
   }
 
   for (let index = 0; index < templateSlots.length; index++) {
+    // Items the caller (planning apply-week) marked as not running that day: no slot, no budget.
+    if (skipItemIndexes.has(index)) continue;
     const item = templateSlots[index];
 
     if (!isV2(item)) {
@@ -173,7 +177,8 @@ function lessonEffectiveRange(lesson: { startTimecode: string | null; endTimecod
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { dayId, clearExisting = false, dryRun = false, resolutions = {} } = await req.json();
+  const { dayId, clearExisting = false, dryRun = false, resolutions = {}, skipItemIndexes = [] } = await req.json();
+  const skipSet = new Set<number>(Array.isArray(skipItemIndexes) ? skipItemIndexes : []);
 
   const rows = await prisma.$queryRaw<{ dayTemplate: string; broadcastStartTime: string; broadcastEndTime: string | null }[]>`
     SELECT dayTemplate, broadcastStartTime, broadcastEndTime FROM "LineupRuleSet" WHERE id = ${id}
@@ -201,7 +206,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { resolved, remainingForPickableSec, liveInWindow } = await resolveAll(
-    templateSlots, broadcastStartTime, broadcastEndTime, templateStartIndex, templateCutoffIndex, targetDate, dayId
+    templateSlots, broadcastStartTime, broadcastEndTime, templateStartIndex, templateCutoffIndex, targetDate, dayId, skipSet
   );
 
   if (dryRun) {
@@ -516,8 +521,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
   }
 
-  const contentStartIndex = templateStartIndex != null ? insertOffset + templateStartIndex : null;
-  const contentCutoffIndex = templateCutoffIndex != null ? insertOffset + templateCutoffIndex : null;
+  // Skipped template items create no slot, so markers positioned after them shift left.
+  const skippedBefore = (idx: number) => Array.from(skipSet).filter((i) => i < idx).length;
+  const contentStartIndex = templateStartIndex != null ? insertOffset + templateStartIndex - skippedBefore(templateStartIndex) : null;
+  const contentCutoffIndex = templateCutoffIndex != null ? insertOffset + templateCutoffIndex - skippedBefore(templateCutoffIndex) : null;
   if (contentStartIndex != null || contentCutoffIndex != null) {
     await prisma.$executeRaw`
       UPDATE "LineupDay"
@@ -527,5 +534,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     `;
   }
 
+  await adjustNarratorScripts(prisma, dayId);
   return NextResponse.json({ created, contentStartIndex, contentCutoffIndex });
 }

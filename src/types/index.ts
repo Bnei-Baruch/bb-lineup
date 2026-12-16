@@ -26,6 +26,23 @@ export type SlotType =
   | "management"
   | "custom";
 
+/** The "main parts" of a lesson shown in the future-planning views — the content itself,
+ *  not narrator/transition/music filler or structural rows. */
+export const MAIN_SLOT_TYPES: SlotType[] = [
+  "recorded_lesson",
+  "conversations_on_way",
+  "article_reading",
+  "zohar_for_people",
+  "workshop",
+  "study_between_friends",
+  "building_spiritual_society",
+  "holiday_study",
+];
+
+export function isMainSlot(slotType: string): boolean {
+  return (MAIN_SLOT_TYPES as string[]).includes(slotType);
+}
+
 export const SLOT_TYPE_LABELS: Record<SlotType, string> = {
   narrator_announcement: "הודעת קריין",
   narrator_read: "קריין",

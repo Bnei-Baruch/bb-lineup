@@ -25,6 +25,8 @@ export async function POST(req: NextRequest) {
       name: String(c.name),
       fileName: String(c.fileName ?? ""),
       durationSec: typeof c.durationSec === "number" ? c.durationSec : null,
+      cutIn: typeof c.cutIn === "number" ? c.cutIn : null,
+      cutOut: typeof c.cutOut === "number" ? c.cutOut : null,
       fileSize: typeof c.fileSize === "number" ? c.fileSize : null,
       canPlay: c.canPlay !== false,
     }));

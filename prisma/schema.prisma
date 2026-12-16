@@ -25,6 +25,7 @@ model Series {
 
   lessons            Lesson[]
   progress           SeriesProgress[]
+  windows            SeriesWindow[]
 }
 
 // ─── PlayoutNowPlaying: live playout state pushed by Companion ────────────────
@@ -184,6 +185,9 @@ model Lesson {
   openingStatement  String?
   closingStatement  String?
   tags              String?
+  // KabbalaMedia tag ids of the content unit (JSON string[]), saved at import; kmTagsSyncedAt null = never fetched
+  kmTagIds          String?
+  kmTagsSyncedAt    DateTime?
 
   seriesId          String?
   series            Series?   @relation(fields: [seriesId], references: [id])
@@ -333,4 +337,65 @@ model LineupSlot {
   updatedAt           DateTime         @updatedAt
 
   @@index([dayId, sortOrder])
+}
+
+// ─── Future planning ──────────────────────────────────────────────────────────
+// Special events / holidays / congresses synced from events.kli.one (source "kli") or
+// added by hand. regularMode decides whether the regular templates + running series
+// continue on that day ("skip" default for holidays/multi-day/all-day, "continue", "partial").
+model CalendarEvent {
+  id                String    @id // external id (e.g. "adm-24") or generated for manual events
+  source            String    @default("kli")
+  date              DateTime
+  endDate           DateTime?
+  startTime         String?
+  endTime           String?
+  allDay            Boolean   @default(false)
+  type              String    @default("special")
+  titleHe           String?
+  titleEn           String?
+  titlesJson        String?
+  studyLink         String?
+  isHoliday         Boolean   @default(false)
+  regularMode       String    @default("skip")
+  continueSeriesIds String?   // JSON string[] for regularMode "partial"
+  isPrivate         Boolean   @default(false)
+  syncedAt          DateTime  @default(now())
+
+  @@index([date])
+}
+
+// A manual override/pin on a future day: planned lesson/series, or a free note
+// (typically the special material for a skipped day).
+model PlanEntry {
+  id           String   @id @default(cuid())
+  date         DateTime
+  sessionIndex Int      @default(0)
+  kind         String   @default("note") // lesson | series | event_note | note
+  seriesId     String?
+  lessonId     String?
+  lessonPartId String?
+  label        String?
+  notes        String?
+  pinned       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([date])
+}
+
+// Which series feeds the pickable/article slots in which period. A series with any windows is
+// active only inside them (endDate null = open-ended); a series without windows falls back to
+// "ran recently" (pickable) or "always on" (continuous) — see src/lib/planning.ts.
+model SeriesWindow {
+  id        String    @id @default(cuid())
+  seriesId  String
+  series    Series    @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  startDate DateTime
+  endDate   DateTime?
+  /// when set, this series runs in the template slots of that series (a replacement), not only its own
+  slotSeriesId String?
+  createdAt DateTime  @default(now())
+
+  @@index([seriesId])
 }
