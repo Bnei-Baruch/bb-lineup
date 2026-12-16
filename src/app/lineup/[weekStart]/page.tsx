@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { toWeekStart, parseWeekParam } from "@/lib/dates";
+import { ensureLineup } from "@/lib/lineup";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
 import { fetchTemplates, templateLabel } from "@/lib/kli-client";
 import { Prisma } from "@prisma/client";
@@ -41,20 +42,11 @@ export default async function WeekPage({ params }: { params: Promise<{ weekStart
     }),
   ]);
 
-  let lineup = await prisma.lineup.findUnique({
+  await ensureLineup(prisma, parseWeekParam(weekStart));
+  const lineup = (await prisma.lineup.findUnique({
     where: { weekStart: toWeekStart(parseWeekParam(weekStart)) },
     include: weekInclude,
-  });
-
-  if (!lineup) {
-    lineup = await prisma.lineup.create({
-      data: {
-        weekStart: toWeekStart(parseWeekParam(weekStart)),
-        days: { create: Array.from({ length: 7 }, (_, i) => ({ dayOfWeek: i })) },
-      },
-      include: weekInclude,
-    });
-  }
+  }))!;
 
   type DayExtra = { id: string; broadcastEndTime: string | null; sessionIndex: number; sessionLabel: string | null; contentStartIndex: number | null; contentCutoffIndex: number | null };
   let extras: DayExtra[] = [];

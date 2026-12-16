@@ -15,6 +15,13 @@ export function weekStartParam(date: Date): string {
 }
 
 /** Parse a YYYY-MM-DD string to a Date (UTC midnight) */
+/** A real calendar day "YYYY-MM-DD" (rejects shapes like 2026-13-45 that still match the pattern). */
+export function isValidDay(s: unknown): s is string {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + "T00:00:00.000Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 export function parseWeekParam(param: string): Date {
   return new Date(param + "T00:00:00.000Z");
 }
@@ -70,4 +77,35 @@ export function timeOfDayLabel(time: string | null | undefined): { he: string; e
   if (hour < 17) return { he: "צהריים", en: "Afternoon" };
   if (hour < 21) return { he: "ערב", en: "Evening" };
   return { he: "לילה", en: "Night" };
+}
+
+/** YYYY-MM-DD of a UTC-midnight date */
+export function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Add whole days to a UTC-midnight date */
+export function addDays(date: Date, days: number): Date {
+  const d = new Date(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+/** First (UTC midnight) and last day of the month containing `date` */
+export function monthRange(date: Date): { from: Date; to: Date } {
+  const from = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  const to = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+  return { from, to };
+}
+
+/** Jan 1 – Dec 31 of the year containing `date` */
+export function yearRange(date: Date): { from: Date; to: Date } {
+  const y = date.getUTCFullYear();
+  return { from: new Date(Date.UTC(y, 0, 1)), to: new Date(Date.UTC(y, 11, 31)) };
+}
+
+/** Sunday-start week range containing `date` */
+export function weekRange(date: Date): { from: Date; to: Date } {
+  const from = toWeekStart(date);
+  return { from, to: addDays(from, 6) };
 }

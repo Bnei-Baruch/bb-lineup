@@ -54,7 +54,7 @@ function upgradeItem(raw: TemplateItemV2 | LegacyItem): TemplateItemV2 {
 }
 
 function categoryOf(item: TemplateItemV2): Category {
-  if (item.kind === "fixed") return item.componentId ? "fixed-component" : "fixed-custom";
+  if (item.kind === "fixed") return item.componentId != null ? "fixed-component" : "fixed-custom";
   return item.contentType === "lesson" ? "dynamic-lesson" : "dynamic-live";
 }
 

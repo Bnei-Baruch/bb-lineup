@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { kmTagFields } from "@/lib/km-tags";
 import { prisma } from "@/lib/prisma";
 import { parseSheetUrl, fetchSheetCsv } from "@/lib/csv";
 import {
@@ -274,6 +275,7 @@ export async function POST(req: NextRequest) {
     articleSourceId: string | null;
     articleSourceLink: string | null;
     articleSourceRef: string | null;
+    tagFields: Awaited<ReturnType<typeof kmTagFields>> | null;
     transcriptionLink: string | null;
     filmDate: string | null;
     error: string | null;
@@ -297,6 +299,7 @@ export async function POST(req: NextRequest) {
           articleSourceRef: sourceResult?.title ?? null,
           transcriptionLink: p.sheetTranscription ?? null,
           filmDate: unit.film_date ?? null,
+          tagFields: await kmTagFields(unit),
           error: null,
         };
       } catch (e) {
@@ -306,6 +309,7 @@ export async function POST(req: NextRequest) {
           articleSourceId: null, articleSourceLink: null, articleSourceRef: null,
           transcriptionLink: p.sheetTranscription ?? null,
           filmDate: null,
+          tagFields: null,
           error: String(e),
         };
       }
@@ -350,14 +354,16 @@ export async function POST(req: NextRequest) {
         initialNotes: noteLines.join("\n"),
         seriesId: seriesByName.get(r.p.seriesName)!.id,
       };
+      // KM tags: ids always refreshed; labels merged into `tags` only on create (never clobber manual tags)
+      const { tags: tagLabelsText, ...tagIdFields } = r.tagFields ?? ({} as { tags?: string });
 
       const expectedKmUid = partKmUid(r.p.kmUid, idx);
       const existingId = existingByKmUid.get(expectedKmUid);
       if (existingId) {
-        await prisma.lesson.update({ where: { id: existingId }, data: fields });
+        await prisma.lesson.update({ where: { id: existingId }, data: { ...fields, ...tagIdFields } });
         lessonsUpdated++;
       } else {
-        lessonsToCreate.push({ kmUid: expectedKmUid, ...fields });
+        lessonsToCreate.push({ kmUid: expectedKmUid, ...fields, ...tagIdFields, ...(tagLabelsText ? { tags: tagLabelsText } : {}) });
       }
     }
   }

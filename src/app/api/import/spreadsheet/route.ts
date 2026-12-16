@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { kmTagFields } from "@/lib/km-tags";
 import { prisma } from "@/lib/prisma";
 
 const COL_BROADCAST_DATE = 1;
@@ -250,6 +251,7 @@ export async function POST(req: NextRequest) {
           approvalStatus,
           ...(broadcastDate ? { broadcastDate } : {}),
           ...(seriesId ? { seriesId } : {}),
+          ...(await kmTagFields({ tags: unit.tags as string[] | undefined })),
         };
 
         if (!dryRun) await prisma.lesson.create({ data });

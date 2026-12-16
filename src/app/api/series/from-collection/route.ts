@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { kmTagFields } from "@/lib/km-tags";
 import { parseCollectionUid, fetchCollection, fetchContentUnit, extractVideoLink, extractNarrator, extractSourceLink, lookupSourceById, resolveVideoDurationSec } from "@/lib/km-client";
 
 const KM_BASE = "https://kabbalahmedia.info";
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
           articleSourceId: source?.id ?? null,
           articleSourceLink: source?.url ?? null,
           articleSourceRef: sourceResult?.title ?? null,
+          tagFields: await kmTagFields(full),
         };
       } catch {
         return {
@@ -73,13 +75,14 @@ export async function POST(req: NextRequest) {
           articleSourceId: null,
           articleSourceLink: null,
           articleSourceRef: null,
+          tagFields: {},
         };
       }
     })
   );
 
   await prisma.lesson.createMany({
-    data: results.map(({ unit, videoDurationSec, videoLink, narratorName, articleSourceId, articleSourceRef, articleSourceLink }) => {
+    data: results.map(({ unit, videoDurationSec, videoLink, narratorName, articleSourceId, articleSourceRef, articleSourceLink, tagFields }) => {
       const parsedOrder = unit.name_in_collection != null ? parseInt(unit.name_in_collection, 10) : NaN;
       return {
         kmUid: unit.id,
@@ -95,6 +98,7 @@ export async function POST(req: NextRequest) {
         articleSourceLink,
         seriesId: series.id,
         approvalStatus: "pending",
+        ...tagFields,
       };
     }),
   });

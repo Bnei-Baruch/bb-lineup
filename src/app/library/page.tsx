@@ -18,6 +18,7 @@ export default async function LibraryPage() {
         videoDurationSec: true,
         articleReadingSec: true,
         tags: true,
+        kmTagIds: true,
         kmPageLink: true,
         articleSourceLink: true,
         transcriptionLink: true,

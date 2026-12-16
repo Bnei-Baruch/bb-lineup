@@ -22,6 +22,7 @@ DATABASE_URL="file:./prisma/lineup.db"   # SQLite via LibSQL adapter
 ANTHROPIC_API_KEY="sk-ant-..."           # Required for AI planning endpoint
 NEXT_PUBLIC_BASE_URL="http://localhost:3000"  # Used for internal API calls
 MOCK_AI=1                                # Skip Anthropic calls, use mock data
+SONGS_SHEET_URL="https://docs.google.com/spreadsheets/d/…/edit?gid=…"  # optional: apply-week fills song slots from this playlist sheet
 ```
 
 ## Architecture

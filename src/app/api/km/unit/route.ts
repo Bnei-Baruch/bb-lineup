@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { tagLabels } from "@/lib/km-tags";
 import {
   parseKmUid,
   fetchContentUnit,
@@ -37,6 +38,8 @@ export async function GET(req: NextRequest) {
       articleSourceId: source?.id ?? null,
       articleSourceLink: source?.url ?? null,
       articleSourceRef: sourceResult?.title ?? null,
+      kmTagIds: unit.tags ?? [],
+      kmTagLabels: await tagLabels(unit.tags ?? []),
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 502 });

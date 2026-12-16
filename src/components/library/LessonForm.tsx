@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SourceSearch } from "./SourceSearch";
+import { TagPicker, parseTagIds, useKmTags } from "./TagPicker";
 import { LessonPartsMarker, type PartDraft } from "./LessonPartsMarker";
 import { Loader2, Link as LinkIcon, BookOpen, RefreshCw, Scissors } from "lucide-react";
 import { formatDurationSec, parseDurationToSec } from "@/lib/time";
@@ -26,6 +27,8 @@ interface LessonFormProps {
 export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const { tags: kmCatalogue } = useKmTags();
+  const initialKmTagIds = (lesson?.kmTagIds as string) ?? "";
   const [kmLoading, setKmLoading] = useState(false);
   const [kmLang, setKmLang] = useState((lesson?.videoLanguage as string) || "he");
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -78,8 +81,16 @@ export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
     openingStatement: (lesson?.openingStatement as string) ?? "",
     closingStatement: (lesson?.closingStatement as string) ?? "",
     tags: (lesson?.tags as string) ?? "",
+    kmTagIds: (lesson?.kmTagIds as string) ?? "",
+    kmTagsFresh: "",
     seriesId: (lesson?.seriesId as string) ?? "",
   });
+
+  function tagLabelsText(ids: string[]): string | null {
+    const byId = new Map(kmCatalogue.map((t) => [t.id, t.label]));
+    if (!ids.every((i) => byId.has(i))) return form.tags || null; // catalogue not loaded: keep the stored text copy
+    return ids.length ? ids.map((i) => byId.get(i)).join(", ") : null;
+  }
 
   function set(field: string, value: string) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -126,6 +137,10 @@ export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
         bookSeries: bookSeries ?? f.bookSeries,
         bookVolume: bookVolume != null ? String(bookVolume) : f.bookVolume,
         bookPage: bookPage != null ? String(bookPage) : f.bookPage,
+        // KM tags (holiday etc.) are the lesson's tags; they can be adjusted from the KM catalogue only
+        ...(Array.isArray(data.kmTagIds)
+          ? { kmTagIds: JSON.stringify(Array.from(new Set([...parseTagIds(f.kmTagIds), ...(data.kmTagIds as string[])]))), kmTagsFresh: "1" }
+          : {}),
       }));
     } finally {
       setKmLoading(false);
@@ -186,7 +201,9 @@ export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
       initialNotes: form.initialNotes || null,
       openingStatement: form.openingStatement || null,
       closingStatement: form.closingStatement || null,
-      tags: form.tags || null,
+      // only when the tags were edited here: saving another field must not blank a lesson's stored tags
+      ...(form.kmTagIds !== initialKmTagIds ? { kmTagIds: form.kmTagIds || "[]", tags: tagLabelsText(parseTagIds(form.kmTagIds)) } : {}),
+      ...(form.kmTagsFresh ? { kmTagsSyncedAt: new Date().toISOString() } : {}),
       seriesId: form.seriesId || null,
       parts: parts
         .filter((p) => p.startTimecode || p.endTimecode || p.broadcastDate || p.openingStatement || p.closingStatement || p.notes)
@@ -459,8 +476,8 @@ export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
           <Textarea rows={2} value={form.closingStatement} onChange={(e) => set("closingStatement", e.target.value)} />
         </div>
         <div className="space-y-2">
-          <Label>תגיות (מופרדות בפסיק)</Label>
-          <Input value={form.tags} onChange={(e) => set("tags", e.target.value)} placeholder="פסח, חנוכה" />
+          <Label>תגיות (מתוך KabbalaMedia בלבד)</Label>
+          <TagPicker value={parseTagIds(form.kmTagIds)} onChange={(ids) => set("kmTagIds", JSON.stringify(ids))} />
         </div>
       </fieldset>
 

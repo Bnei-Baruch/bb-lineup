@@ -16,6 +16,7 @@ import {
 } from "./slot-table-shared";
 import { parseCustomLinks } from "@/lib/custom-links";
 import { partTitle } from "@/lib/part-title";
+import { MediaCheckBanner, MediaCheckBadge, useMediaCheck } from "./MediaCheck";
 
 const ROW_HIGHLIGHTS_KEY = "dayview-row-highlights";
 
@@ -122,6 +123,10 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
 
   const [lastPlaying, setLastPlaying] = useState<NowPlaying | null>(null);
   const [isCurrentlyLive, setIsCurrentlyLive] = useState(false);
+
+  // Pre-lesson media check (PlayDeck files + shidur playlists vs. this day's lineup) — today only.
+  const mediaCheck = useMediaCheck(day.id);
+  const mediaCheckBySlot = new Map((mediaCheck?.slots ?? []).map((c) => [c.slotId, c]));
 
   // Scroll to the active/live row on initial load
   useEffect(() => {
@@ -475,6 +480,13 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
           </button>
         </div>
       </div>
+      <MediaCheckBanner
+        data={mediaCheck}
+        labelFor={(id) => {
+          const s = day.slots.find((x) => x.id === id);
+          return s ? itemLabel(s) : "";
+        }}
+      />
       <div ref={scrollContainerRef} className="overflow-auto scrollbar-visible border border-border rounded-lg shadow-sm" style={{ maxHeight: "calc(100vh - 160px)" }}>
       <div style={{ zoom: fontScale }}>
         <table className="text-sm whitespace-nowrap border-separate border-spacing-0" style={TABLE_STYLE}>
@@ -629,6 +641,7 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
                       </td>
                       {/* אייטם */}
                       <td className={`px-3 py-3 font-medium whitespace-normal leading-snug border-s-2 border-s-slate-300 ${isChild ? "ps-8" : ""}`}>
+                        <MediaCheckBadge check={mediaCheckBySlot.get(slot.id)} />
                         {(isLive && isCurrentlyLive) && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold bg-amber-500 text-white me-1.5 align-middle">LIVE</span>
                         )}
