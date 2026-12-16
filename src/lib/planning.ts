@@ -131,7 +131,9 @@ export interface ApplySession {
   ruleSetId: string;
   name: string;
   /** template item index -> planned pickable lesson, passed as apply-day `resolutions` */
-  resolutions: Record<number, { lessonId: string; lessonPartId: string | null }>;
+  resolutions: Record<number, { lessonId: string; lessonPartId: string | null; startSec?: number; endSec?: number }>;
+  /** template item index -> the series that actually fills it (a replacement window), for apply-day */
+  seriesOverrides: Record<number, string>;
   /** template item indexes whose series is inactive / blocked that day */
   skipItemIndexes: number[];
   /** human-readable reason per skipped item, e.g. "אגרות: אין שיעורים מאושרים (48 ממתינים)" */
@@ -218,6 +220,9 @@ interface Unit {
   tieBreak: string;
   remainingSec: number;
   atomic: boolean;
+  /** the range to play, in seconds into the file (resume point of a partly aired lesson) */
+  fromSec: number;
+  toSec: number;
 }
 
 interface PoolEntry {
@@ -275,6 +280,7 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
     prisma.lineupComponent.findMany({ select: { id: true, slotType: true, name: true, defaultLabel: true, defaultDurationSec: true } }),
     prisma.calendarEvent.findMany({
       where: {
+        isPrivate: false,
         date: { lte: walkEnd },
         OR: [{ endDate: null, date: { gte: start } }, { endDate: { gte: start } }],
       },
@@ -419,14 +425,14 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
           if (!p.startTimecode || !p.endTimecode || usedParts.has(p.id)) continue;
           const dur = timecodeToSeconds(p.endTimecode) - timecodeToSeconds(p.startTimecode);
           if (dur <= 0) continue;
-          units.push({ lessonId: l.id, partId: p.id, label: `${lessonLabel(l, series.name)} · חלק ${p.partNumber}`, sortKey: p.broadcastDate?.getTime() ?? key, tieBreak: p.startTimecode, remainingSec: dur, atomic: true });
+          units.push({ lessonId: l.id, partId: p.id, label: `${lessonLabel(l, series.name)} · חלק ${p.partNumber}`, sortKey: p.broadcastDate?.getTime() ?? key, tieBreak: p.startTimecode, remainingSec: dur, atomic: true, fromSec: timecodeToSeconds(p.startTimecode), toSec: timecodeToSeconds(p.endTimecode) });
         }
       } else {
         const startSec = l.startTimecode ? timecodeToSeconds(l.startTimecode) : 0;
         const endSec = l.endTimecode ? timecodeToSeconds(l.endTimecode) : l.videoDurationSec ?? 0;
         const consumedTo = maxEnd.get(l.id) ?? startSec;
         if (touched.has(l.id) && consumedTo >= endSec - FULLY_CONSUMED_EPSILON_SEC) continue;
-        units.push({ lessonId: l.id, partId: null, label: lessonLabel(l, series.name), sortKey: key, tieBreak: l.startTimecode ?? "", remainingSec: Math.max(0, endSec - consumedTo), atomic: false });
+        units.push({ lessonId: l.id, partId: null, label: lessonLabel(l, series.name), sortKey: key, tieBreak: l.startTimecode ?? "", remainingSec: Math.max(0, endSec - consumedTo), atomic: false, fromSec: consumedTo, toSec: endSec });
       }
     }
     units.sort((a, b) => a.sortKey - b.sortKey || a.tieBreak.localeCompare(b.tieBreak) || a.lessonId.localeCompare(b.lessonId));
@@ -605,6 +611,7 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
           if (!skipNotes.includes(note)) skipNotes.push(note);
         };
         const resolutions: ApplySession["resolutions"] = {};
+        const seriesOverrides: ApplySession["seriesOverrides"] = {};
 
         // Which dynamic lesson items run today, and why not otherwise.
         const runs = (seriesId: string): boolean => {
@@ -693,6 +700,7 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
           const series = seriesById.get(effectiveSeriesId(it.seriesId, day));
           if (!series) continue;
           const replaced = series.id !== it.seriesId;
+          if (replaced) seriesOverrides[itemIdx] = series.id;
           if (!runs(series.id)) {
             skipItemIndexes.push(itemIdx);
             const ser = series;
@@ -710,10 +718,9 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
             const c = contFor(series.id);
             if (!c) { if (!projectedEnd.has(series.id)) projectedEnd.set(series.id, isoDay(addDays(day, -1))); skipItemIndexes.push(itemIdx); skipFor(series.id, "הסדרה הסתיימה"); continue; }
             place({ ...base, slotType: "recorded_lesson", label: c.label, lessonId: c.lessonId, lessonPartId: c.partId, durationSec: c.durationSec, ...(c.entryId ? { auto: false, entryId: c.entryId } : {}) }, it.nested);
-            if (c.entryId || replaced) {
-              // a replacement series is not what the template item names, so apply-day must be told which lesson
-              resolutions[itemIdx] = { lessonId: c.lessonId, lessonPartId: c.partId };
-            }
+            // Always tell apply-day exactly which lesson (and range) the preview showed: its own
+            // "next lesson" only knows the lineups already created, not the projected days before this one.
+            resolutions[itemIdx] = { lessonId: c.lessonId, lessonPartId: c.partId, ...(!c.entryId && c.unit ? { startSec: c.unit.fromSec, endSec: c.unit.toSec } : {}) };
             if (!c.entryId && c.unit) {
               const units = unitsBySeries.get(series.id) ?? [];
               units.shift();
@@ -750,7 +757,7 @@ export async function buildPlan(prisma: PrismaClient, from: Date, to: Date): Pro
           if (it.part !== "article") place({ ...common, slotType: "recorded_lesson", durationSec: pick.videoSec || null }, it.nested);
         }
         sessions.push({ sessionIndex: idx, label: rs.name, parts });
-        applySessions.push({ sessionIndex: idx, ruleSetId: rs.id, name: rs.name, resolutions, skipItemIndexes, skipNotes });
+        applySessions.push({ sessionIndex: idx, ruleSetId: rs.id, name: rs.name, resolutions, seriesOverrides, skipItemIndexes, skipNotes });
         idx++;
       }
       plan.sessions = sessions.filter((s) => s.parts.length > 0);

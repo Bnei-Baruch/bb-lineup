@@ -177,7 +177,7 @@ function lessonEffectiveRange(lesson: { startTimecode: string | null; endTimecod
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { dayId, clearExisting = false, dryRun = false, resolutions = {}, skipItemIndexes = [] } = await req.json();
+  const { dayId, clearExisting = false, dryRun = false, resolutions = {}, skipItemIndexes = [], seriesOverrides = {} } = await req.json();
   const skipSet = new Set<number>(Array.isArray(skipItemIndexes) ? skipItemIndexes : []);
 
   const rows = await prisma.$queryRaw<{ dayTemplate: string; broadcastStartTime: string; broadcastEndTime: string | null }[]>`
@@ -204,6 +204,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch {
     return NextResponse.json({ error: "Invalid template" }, { status: 500 });
   }
+
+  // A replacement series (planning) fills a template item written for another series: resolve the
+  // item by the series that really plays, so its kind (continuous/pickable), budget and article follow it.
+  const overrides = (seriesOverrides ?? {}) as Record<string, string>;
+  templateSlots = templateSlots.map((s, i) => {
+    const sid = overrides[String(i)];
+    return sid && isV2(s) && s.kind === "dynamic" && s.contentType === "lesson" ? { ...s, seriesId: sid } : s;
+  });
 
   const { resolved, remainingForPickableSec, liveInWindow } = await resolveAll(
     templateSlots, broadcastStartTime, broadcastEndTime, templateStartIndex, templateCutoffIndex, targetDate, dayId, skipSet
@@ -414,6 +422,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         if (part && part.startTimecode && part.endTimecode) {
           resumeFromSec = timecodeToSeconds(part.startTimecode);
           endSec = timecodeToSeconds(part.endTimecode);
+        } else if (resolutions[r.index]?.startSec != null && resolutions[r.index]?.endSec != null) {
+          // the planner's exact range (resumes a partly aired lesson instead of replaying it)
+          resumeFromSec = resolutions[r.index].startSec;
+          endSec = resolutions[r.index].endSec;
         } else {
           ({ startSec: resumeFromSec, endSec } = lessonEffectiveRange(overridden));
         }

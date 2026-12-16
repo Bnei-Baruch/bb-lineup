@@ -73,6 +73,8 @@ export async function POST(req: NextRequest) {
   for (const day of plan.days) {
     const r: DayResult = { date: day.date, dow: day.dow, action: "nothing", summary: [], parts: [], warnings: [] };
     results.push(r);
+    // days this iteration filled (they were empty before): undone if anything fails, so a re-run can finish the day
+    const touched: string[] = [];
     try {
       if (new Date(day.date + "T00:00:00.000Z") < today) { r.action = "past"; continue; }
       if (slotCount(day.dow) > 0 || day.source === "lineup") {
@@ -92,6 +94,7 @@ export async function POST(req: NextRequest) {
         r.parts = day.sessions.flatMap((s) => s.parts);
         if (!dryRun) {
           const dayId = await getDayId(day.dow, 0, null);
+          touched.push(dayId);
           await prisma.lineupSlot.create({ data: { dayId, slotType: "holiday_study", label, holidayTag: label, notes, sortOrder: 0 } });
           let created = 1;
           let order = 1;
@@ -122,11 +125,12 @@ export async function POST(req: NextRequest) {
       let created = 0;
       for (const s of sessions) {
         const dayId = await getDayId(day.dow, s.sessionIndex, sessions.length > 1 ? s.name : null);
+        touched.push(dayId);
         const res = await applyDay(
           new NextRequest("http://internal/apply-day", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ dayId, clearExisting: false, dryRun: false, resolutions: s.resolutions, skipItemIndexes: s.skipItemIndexes }),
+            body: JSON.stringify({ dayId, clearExisting: false, dryRun: false, resolutions: s.resolutions, seriesOverrides: s.seriesOverrides, skipItemIndexes: s.skipItemIndexes }),
           }),
           { params: Promise.resolve({ id: s.ruleSetId }) }
         );
@@ -137,6 +141,17 @@ export async function POST(req: NextRequest) {
     } catch (e) {
       r.action = "error";
       r.warnings.push(e instanceof Error ? e.message : "שגיאה");
+      if (touched.length > 0) {
+        try {
+          // nested slots first (they point at their parent), then the rest
+          await prisma.lineupSlot.deleteMany({ where: { dayId: { in: touched }, parentSlotId: { not: null } } });
+          await prisma.lineupSlot.deleteMany({ where: { dayId: { in: touched } } });
+          r.created = 0;
+          r.warnings.push("היום לא נוצר במלואו ולכן בוטל; אפשר להחיל שוב");
+        } catch {
+          r.warnings.push("היום נוצר חלקית ולא ניתן היה לבטל אותו — יש לבדוק ידנית");
+        }
+      }
     }
   }
 

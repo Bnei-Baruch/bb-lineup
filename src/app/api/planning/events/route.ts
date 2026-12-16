@@ -6,8 +6,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const from = req.nextUrl.searchParams.get("from");
   const to = req.nextUrl.searchParams.get("to");
-  const where = from && to ? { date: { lte: new Date(to + "T00:00:00.000Z") }, OR: [{ endDate: null, date: { gte: new Date(from + "T00:00:00.000Z") } }, { endDate: { gte: new Date(from + "T00:00:00.000Z") } }] } : {};
-  return NextResponse.json(await prisma.calendarEvent.findMany({ where, orderBy: { date: "asc" } }));
+  const where = from && to ? { isPrivate: false, date: { lte: new Date(to + "T00:00:00.000Z") }, OR: [{ endDate: null, date: { gte: new Date(from + "T00:00:00.000Z") } }, { endDate: { gte: new Date(from + "T00:00:00.000Z") } }] } : {};
+  return NextResponse.json(await prisma.calendarEvent.findMany({ where: from && to ? where : { isPrivate: false }, orderBy: { date: "asc" } }));
 }
 
 /** Manual event (holiday/congress not in the feed). */

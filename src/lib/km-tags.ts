@@ -60,6 +60,9 @@ export async function holidayCatalogue(): Promise<{ keyById: Map<string, string>
     keyById.set(t.id, key);
     keys.push({ key, label: t.label });
   }
+  // KM unreachable and nothing cached: still know the main holidays, so holiday lessons are never
+  // mistaken for ordinary material.
+  if (keyById.size === 0) for (const [id, key] of Object.entries(HOLIDAY_TAG_KEYS)) keyById.set(id, key);
   return { keyById, keys };
 }
 
@@ -99,6 +102,7 @@ export async function kmTagFields(unit: Pick<KmContentUnit, "tags">) {
   return {
     kmTagIds: JSON.stringify(ids),
     kmTagsSyncedAt: new Date(),
-    ...(labels.length === ids.length ? { tags: labels.length ? labels.join(", ") : null } : {}),
+    // Only mirror labels when KM has tags: a unit without tags must not blank a lesson's existing text.
+    ...(ids.length > 0 && labels.length === ids.length ? { tags: labels.join(", ") } : {}),
   };
 }

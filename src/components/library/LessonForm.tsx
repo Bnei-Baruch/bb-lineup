@@ -28,6 +28,7 @@ export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { tags: kmCatalogue } = useKmTags();
+  const initialKmTagIds = (lesson?.kmTagIds as string) ?? "";
   const [kmLoading, setKmLoading] = useState(false);
   const [kmLang, setKmLang] = useState((lesson?.videoLanguage as string) || "he");
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -200,8 +201,8 @@ export function LessonForm({ lesson, seriesList = [] }: LessonFormProps) {
       initialNotes: form.initialNotes || null,
       openingStatement: form.openingStatement || null,
       closingStatement: form.closingStatement || null,
-      kmTagIds: form.kmTagIds || "[]",
-      tags: tagLabelsText(parseTagIds(form.kmTagIds)),
+      // only when the tags were edited here: saving another field must not blank a lesson's stored tags
+      ...(form.kmTagIds !== initialKmTagIds ? { kmTagIds: form.kmTagIds || "[]", tags: tagLabelsText(parseTagIds(form.kmTagIds)) } : {}),
       ...(form.kmTagsFresh ? { kmTagsSyncedAt: new Date().toISOString() } : {}),
       seriesId: form.seriesId || null,
       parts: parts

@@ -30,10 +30,13 @@ export async function POST() {
       created++;
     }
   }
+  // Removing events that left the feed is only safe when the feed looks sane: an empty or sharply
+  // smaller feed is an outage / schema change, and deleting would also drop admin-set regularMode etc.
   const stale = Array.from(existing).filter((id) => !seen.has(id));
-  if (stale.length) await prisma.calendarEvent.deleteMany({ where: { id: { in: stale } } });
+  const feedLooksBroken = events.length === 0 || (existing.size >= 10 && stale.length > existing.size / 2);
+  if (stale.length && !feedLooksBroken) await prisma.calendarEvent.deleteMany({ where: { id: { in: stale } } });
 
   const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   const upcoming = await prisma.calendarEvent.count({ where: { date: { gte: today } } });
-  return NextResponse.json({ fetched: events.length, created, updated, removed: stale.length, upcoming });
+  return NextResponse.json({ fetched: events.length, created, updated, removed: feedLooksBroken ? 0 : stale.length, skippedRemoval: feedLooksBroken ? stale.length : 0, upcoming });
 }
