@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "@/components/providers/KeycloakProvider";
 import { addDays, weekStartParam, parseWeekParam } from "@/lib/dates";
@@ -22,11 +23,14 @@ const CELL = `border ${BORDER} px-1 py-1 text-center align-middle text-[13px] te
 const LABEL = `border ${BORDER} bg-slate-100 px-2 py-1 text-center align-middle text-[13px] font-semibold text-blue-900`;
 const PART = `border ${BORDER} bg-yellow-100 px-1 py-1 text-center align-middle text-sm font-bold text-blue-900`;
 
+// Fixed zone so server-rendered and client-rendered text are identical (no hydration mismatch).
+const TZ = "Asia/Jerusalem";
+const stampFmt = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+const dayFmt = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" });
+
 function stamp(m: ReviewMarkView | null): string | null {
   if (!m) return null;
-  const d = new Date(m.markedAt);
-  const dd = `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${m.markedBy} · ${dd}`;
+  return `${m.markedBy} · ${stampFmt.format(new Date(m.markedAt))}`;
 }
 
 function Stamp({ m }: { m: ReviewMarkView | null }) {
@@ -59,6 +63,7 @@ const btn = "rounded-md border px-2 py-0.5 text-xs font-medium transition-colors
 
 export function ReviewTable({ initial }: { initial: WeekReview }) {
   const { canReview, userName } = useAuth();
+  const router = useRouter();
   const [week, setWeek] = useState(initial);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,7 +84,11 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dayId: col.dayId, markedBy, ...body }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "שמירה נכשלה");
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        if (res.status === 409) router.refresh();
+        throw new Error(err?.error ?? "שמירה נכשלה");
+      }
       return (await res.json()).mark as ReviewMarkView | null;
     } catch (e) {
       setError(e instanceof Error ? e.message : "שמירה נכשלה");
@@ -88,7 +97,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
   }
 
   async function setContent(col: ReviewColumn, status: "approved" | "rejected") {
-    const mark = await putMark(col, { kind: "content", action: "toggle", status });
+    const mark = await putMark(col, { kind: "content", action: "toggle", status, seenChangeIds: col.changes.map((c) => c.id) });
     if (mark === undefined) return;
     patchColumn(col.key, (c) => ({ ...c, content: mark, changes: mark?.status === "approved" ? [] : c.changes }));
   }
@@ -164,7 +173,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
                       <div key={ch.id} className="rounded bg-orange-200 px-1 text-[11px] font-semibold text-orange-800">
                         {CHANGE_LABELS[ch.kind]}{ch.part ? ` · חלק ${ch.part}` : ""}
                         {ch.previous && <div className="font-normal">היה: {ch.previous}</div>}
-                        <div className="font-normal tabular-nums">{new Date(ch.createdAt).toLocaleDateString("he-IL")}</div>
+                        <div className="font-normal tabular-nums">{dayFmt.format(new Date(ch.createdAt))}</div>
                       </div>
                     ))}
                   </div>

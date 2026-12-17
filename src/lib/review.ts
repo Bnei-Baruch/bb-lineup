@@ -24,6 +24,8 @@ import {
 const DEFAULT_START = "02:40";
 const DEFAULT_END = "05:20";
 const HOST_TYPES = ["study_between_friends", "building_spiritual_society"];
+/** Slot types that make up a part's lesson content; narrator/transition/song slots never count as a lesson change. */
+const CONTENT_TYPES = ["article_reading", "recorded_lesson", ...HOST_TYPES];
 
 // ─── Splitting a day's slots into its parts ──────────────────────────────────
 
@@ -81,8 +83,8 @@ function partSnapshot(slots: DaySlot[]): PartSnapshot {
     Array.from(new Set([art?.lesson?.articleSourceRef ?? art?.label, rec?.lesson?.sourceRef].filter(Boolean))).join(" · ") ||
     slots.find((s) => HOST_TYPES.includes(s.slotType))?.label ||
     "";
-  const media = slots
-    .filter((s) => s.slotType !== "part_header")
+  const contentSlots = slots.filter((s) => s.lessonId || s.lessonPartId || CONTENT_TYPES.includes(s.slotType));
+  const media = contentSlots
     .map((s) =>
       [
         s.slotType, s.studyMaterialLink, s.recordedLessonLink, s.startTimecode, s.endTimecode,
@@ -90,7 +92,7 @@ function partSnapshot(slots: DaySlot[]): PartSnapshot {
       ].join("~"),
     )
     .join("|");
-  const times = slots.filter((s) => s.slotType !== "part_header").map((s) => slotDur(s)).join(",");
+  const times = contentSlots.map((s) => slotDur(s)).join(",");
   return { lessons, label, media, times };
 }
 
@@ -143,22 +145,35 @@ export async function syncDayReview(dayId: string): Promise<void> {
   const stored = await prisma.dayFingerprint.findUnique({ where: { dayId } });
   if (stored?.fingerprint === fingerprint) return;
 
+  // Claim the transition first so overlapping calls (slot save + page loads) record each change once:
+  // only the call whose conditional update actually matches the old fingerprint goes on.
   if (stored) {
-    const changes = diffSnapshots(JSON.parse(stored.snapshot) as DaySnapshot, snap);
-    if (changes.length > 0) {
-      await prisma.lineupChange.createMany({
-        data: changes.map((c) => ({ dayId, kind: c.kind, part: c.part, previous: c.previous })),
-      });
-      await prisma.reviewMark.updateMany({
-        where: { dayId, kind: "content" },
-        data: { status: null, note: null, stale: true, fingerprint },
-      });
+    const claimed = await prisma.dayFingerprint.updateMany({
+      where: { dayId, fingerprint: stored.fingerprint },
+      data: { fingerprint, snapshot: json },
+    });
+    if (claimed.count === 0) return;
+  } else {
+    try {
+      await prisma.dayFingerprint.create({ data: { dayId, fingerprint, snapshot: json } });
+    } catch {
+      return; // another call stored the baseline first
     }
+    return;
   }
-  await prisma.dayFingerprint.upsert({
-    where: { dayId },
-    create: { dayId, fingerprint, snapshot: json },
-    update: { fingerprint, snapshot: json },
+
+  const changes = diffSnapshots(JSON.parse(stored.snapshot) as DaySnapshot, snap);
+  if (changes.length === 0) return;
+  await prisma.lineupChange.createMany({
+    data: changes.map((c) => ({ dayId, kind: c.kind, part: c.part, previous: c.previous })),
+  });
+  // The whole-lesson content approval resets; censorship and technical checks reset only for the changed part(s).
+  await prisma.reviewMark.updateMany({
+    where: { dayId, kind: "content" },
+    data: { status: null, note: null, stale: true, fingerprint },
+  });
+  await prisma.reviewMark.deleteMany({
+    where: { dayId, kind: { in: ["censorship", "technical"] }, part: { in: Array.from(new Set(changes.map((c) => c.part))) } },
   });
 }
 
@@ -340,9 +355,13 @@ export interface MarkInput {
   checked?: boolean | null;
   note?: string | null;
   markedBy: string;
+  /** content approval only: ids of the open change labels the reviewer was looking at */
+  seenChangeIds?: string[];
 }
 
 export class ReviewInputError extends Error {}
+/** The lesson changed since the reviewer loaded the page — they must reload and look again. */
+export class ReviewStaleError extends Error {}
 
 export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null> {
   const { dayId, kind, markedBy } = input;
@@ -354,6 +373,11 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
 
   await syncDayReview(dayId); // make sure the stored fingerprint reflects the lesson being marked
   const fp = await prisma.dayFingerprint.findUnique({ where: { dayId } });
+  if (kind === "content" && input.status === "approved") {
+    const open = await prisma.lineupChange.findMany({ where: { dayId, clearedAt: null }, select: { id: true } });
+    const seen = new Set(input.seenChangeIds ?? []);
+    if (open.some((c) => !seen.has(c.id))) throw new ReviewStaleError("השיעור השתנה מאז שהדף נטען — יש לרענן ולבדוק שוב");
+  }
   const where = { dayId_kind_part: { dayId, kind, part } };
   const existing = await prisma.reviewMark.findUnique({ where });
   const note = input.note?.trim() ? input.note.trim() : null;
@@ -375,7 +399,8 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
   }
 
   if (!data) {
-    // Keep a stale content row only if it still carries the "lesson changed" message and nothing was chosen
+    // A stale content row carries the "lesson changed, check again" message: only a new approval/rejection replaces it.
+    if (existing?.stale && kind === "content") return markView(existing);
     if (existing) await prisma.reviewMark.delete({ where });
     return null;
   }
@@ -386,7 +411,7 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
     update: { ...data, markedBy, markedAt: new Date(), fingerprint: fp?.fingerprint ?? null, stale: false },
   });
   if (kind === "content" && data.status === "approved") {
-    await prisma.lineupChange.updateMany({ where: { dayId, clearedAt: null }, data: { clearedAt: new Date() } });
+    await prisma.lineupChange.updateMany({ where: { dayId, clearedAt: null, id: { in: input.seenChangeIds ?? [] } }, data: { clearedAt: new Date() } });
   }
   return markView(row);
 }

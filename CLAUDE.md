@@ -71,7 +71,7 @@ Central type definitions and constants shared between client and server:
 
 ### Weekly review (`/review/[weekStart]`)
 
-One-table week view for checking lessons. Three independent review kinds stored in `ReviewMark` (`src/lib/review.ts`): `content` (top row, approved/rejected, note only when rejected), `censorship` (part 1/2: approved/progress/edited), `technical` (part 1: checked + note). Marking needs Keycloak realm role `lineup_reviewer` or `lineup_admin` (`useAuth().canReview`); the API can't verify roles (shared `x-api-token`), so this is UI-enforced. `syncDayReview(dayId)` diffs a day's lesson content against `DayFingerprint`, records `LineupChange` rows (orange labels) and resets the content approval; it is called from the slot write routes and on every week load.
+One-table week view for checking lessons. Three independent review kinds stored in `ReviewMark` (`src/lib/review.ts`): `content` (top row, approved/rejected, note only when rejected), `censorship` (part 1/2: approved/progress/edited), `technical` (part 1: checked + note). Marking needs Keycloak realm role `lineup_reviewer` or `lineup_admin` (`useAuth().canReview`); the API can't verify roles (shared `x-api-token`), so this is UI-enforced. `syncDayReview(dayId)` diffs a day's lesson content against `DayFingerprint`, records `LineupChange` rows (orange labels), resets the content approval and deletes the censorship/technical marks of the changed part(s) (only lesson-bearing slots count as a change); it is called from the slot write routes and on every week load.
 
 ### Frontend Component Layout
 

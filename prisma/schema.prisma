@@ -407,7 +407,7 @@ model SeriesWindow {
 //   content    — whole-lesson approval (status approved|rejected; note only when rejected)
 //   censorship — per part 1/2 transcript censorship (status approved|progress|edited)
 //   technical  — part 1 only; `checked` + optional note
-// `fingerprint` is the day's content fingerprint at marking time; a mismatch means the lesson changed.
+// When a part's lesson changes: content is reset (kept as `stale`), censorship/technical of that part are deleted.
 model ReviewMark {
   id          String    @id @default(cuid())
   dayId       String
