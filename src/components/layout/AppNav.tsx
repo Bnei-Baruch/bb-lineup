@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const links = [
   { href: () => `/lineup/${currentWeekParam()}`, label: "לוח שבועי" },
   { href: () => "/today", label: "היום" },
+  { href: () => `/review/${currentWeekParam()}`, label: "בדיקה שבועית" },
   { href: () => "/planning", label: "תכנון" },
   { href: () => "/library", label: "ספרייה" },
   { href: () => "/components-page", label: "רכיבים" },
@@ -26,7 +27,7 @@ export function AppNav() {
   if (BROADCAST_VIEW.test(pathname)) return null;
 
   const isLineupsListActive = pathname === "/lineup";
-  const visibleLinks = isAdmin ? links : links.filter((l) => l.label === "לוח שבועי" || l.label === "היום" || l.label === "תכנון");
+  const visibleLinks = isAdmin ? links : links.filter((l) => l.label === "לוח שבועי" || l.label === "היום" || l.label === "תכנון" || l.label === "בדיקה שבועית");
 
   return (
     <nav className="border-b border-border bg-card sticky top-0 z-50">

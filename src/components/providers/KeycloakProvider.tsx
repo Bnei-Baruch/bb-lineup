@@ -8,6 +8,8 @@ interface AuthState {
   initialized: boolean;
   authenticated: boolean;
   isAdmin: boolean;
+  /** may mark the weekly review: realm role `lineup_reviewer` or `lineup_admin` */
+  canReview: boolean;
   userName: string | null;
   login: () => void;
   logout: () => void;
@@ -17,6 +19,7 @@ const AuthContext = createContext<AuthState>({
   initialized: false,
   authenticated: false,
   isAdmin: false,
+  canReview: false,
   userName: null,
   login: () => {},
   logout: () => {},
@@ -38,6 +41,12 @@ function deriveUserName(): string | null {
 function deriveIsAdmin(): boolean {
   const parsed = keycloak.tokenParsed as { realm_access?: { roles?: string[] } } | undefined;
   return (parsed?.realm_access?.roles ?? []).includes("lineup_admin");
+}
+
+function deriveCanReview(): boolean {
+  const parsed = keycloak.tokenParsed as { realm_access?: { roles?: string[] } } | undefined;
+  const roles = parsed?.realm_access?.roles ?? [];
+  return roles.includes("lineup_reviewer") || roles.includes("lineup_admin");
 }
 
 export function KeycloakProvider({ children }: { children: React.ReactNode }) {
@@ -77,6 +86,7 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
     initialized,
     authenticated,
     isAdmin: authenticated && deriveIsAdmin(),
+    canReview: authenticated && deriveCanReview(),
     userName: authenticated ? deriveUserName() : null,
     login: () => keycloak.login({ redirectUri: window.location.href }),
     logout: () => keycloak.logout({ redirectUri: `${window.location.origin}/lineup` }),

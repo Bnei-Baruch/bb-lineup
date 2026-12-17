@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { slotWithLessonInclude, withLessonTimecodes, withPartTypeLabels } from "@/lib/slot-includes";
 import { syncBroadcastDateOnPlacement, syncBroadcastDateOnRemoval } from "@/lib/broadcast-date";
 import { resolveLessonWords } from "@/lib/lesson-words";
+import { syncDayReviewSafe } from "@/lib/review";
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -46,6 +47,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   }
 
+  await syncDayReviewSafe(slot.dayId);
+
   const [enriched] = await withPartTypeLabels(await withLessonTimecodes(prisma, [slot]));
   return NextResponse.json(enriched);
 }
@@ -54,6 +57,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   const { dayId } = await req.json();
   if (!dayId) return NextResponse.json({ error: "dayId required" }, { status: 400 });
+  const fromDay = await prisma.lineupSlot.findUnique({ where: { id }, select: { dayId: true } });
   const slot = await prisma.lineupSlot.update({
     where: { id },
     data: { dayId },
@@ -61,6 +65,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   });
 
   await syncBroadcastDateOnPlacement(dayId, slot.lessonId, slot.lessonPartId);
+  await syncDayReviewSafe(fromDay?.dayId, dayId);
 
   const [enriched] = await withPartTypeLabels(await withLessonTimecodes(prisma, [slot]));
   return NextResponse.json(enriched);
@@ -70,10 +75,11 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   const slot = await prisma.lineupSlot.delete({
     where: { id },
-    select: { lessonId: true, lessonPartId: true },
+    select: { dayId: true, lessonId: true, lessonPartId: true },
   });
 
   await syncBroadcastDateOnRemoval(slot.lessonId, slot.lessonPartId);
+  await syncDayReviewSafe(slot.dayId);
 
   return new NextResponse(null, { status: 204 });
 }

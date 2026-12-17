@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { syncDayReviewSafe } from "@/lib/review";
 import { toWeekStart, parseWeekParam } from "@/lib/dates";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -131,6 +132,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       WHERE id = ${lineupDay.id}
     `;
 
+    await syncDayReviewSafe(lineupDay.id);
     daysAffected++;
   }
 

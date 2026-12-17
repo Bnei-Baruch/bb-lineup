@@ -1,0 +1,362 @@
+"use client";
+
+import { Fragment, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useAuth } from "@/components/providers/KeycloakProvider";
+import { addDays, weekStartParam, parseWeekParam } from "@/lib/dates";
+import { formatDurationSec } from "@/lib/time";
+import {
+  CENSORSHIP_LABELS,
+  CHANGE_LABELS,
+  type ReviewColumn,
+  type ReviewLinks,
+  type ReviewMarkView,
+  type WeekReview,
+} from "@/types/review";
+
+// ─── helpers ─────────────────────────────────────────────────────────────────
+
+const BORDER = "border-blue-300";
+const CELL = `border ${BORDER} px-1 py-1 text-center align-middle text-[13px] text-slate-700`;
+const LABEL = `border ${BORDER} bg-slate-100 px-2 py-1 text-center align-middle text-[13px] font-semibold text-blue-900`;
+const PART = `border ${BORDER} bg-yellow-100 px-1 py-1 text-center align-middle text-sm font-bold text-blue-900`;
+
+// Fixed zone so server-rendered and client-rendered text are identical (no hydration mismatch).
+const TZ = "Asia/Jerusalem";
+const stampFmt = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+const dayFmt = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" });
+
+function stamp(m: ReviewMarkView | null): string | null {
+  if (!m) return null;
+  return `${m.markedBy} · ${stampFmt.format(new Date(m.markedAt))}`;
+}
+
+function Stamp({ m }: { m: ReviewMarkView | null }) {
+  const s = stamp(m);
+  return s ? <div className="mt-0.5 text-[10px] leading-tight text-slate-500">{s}</div> : null;
+}
+
+function Links({ links }: { links: ReviewLinks }) {
+  const items: [string, string | null | undefined][] = [
+    ["מאמר", links.article],
+    ["וידאו", links.video],
+    ["תמליל", links.transcript],
+  ];
+  const shown = items.filter(([, url]) => url);
+  if (shown.length === 0) return <span className="text-slate-400">—</span>;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1">
+      {shown.map(([label, url]) => (
+        <a key={label} href={url!} target="_blank" rel="noreferrer" className="rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-700 hover:bg-blue-200 hover:text-blue-800">
+          {label}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+const btn = "rounded-md border px-2 py-0.5 text-xs font-medium transition-colors disabled:cursor-default";
+
+// ─── main component ──────────────────────────────────────────────────────────
+
+export function ReviewTable({ initial }: { initial: WeekReview }) {
+  const { canReview, userName } = useAuth();
+  const router = useRouter();
+  const [week, setWeek] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+
+  const markedBy = userName ?? "";
+
+  function patchColumn(key: string, fn: (c: ReviewColumn) => ReviewColumn) {
+    setWeek((w) => {
+      const columns = w.columns.map((c) => (c.key === key ? fn(c) : c));
+      return { ...w, columns, hasOpenChanges: columns.some((c) => c.changes.length > 0) };
+    });
+  }
+
+  async function putMark(col: ReviewColumn, body: Record<string, unknown>): Promise<ReviewMarkView | null | undefined> {
+    setError(null);
+    try {
+      const res = await fetch("/api/review/marks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dayId: col.dayId, markedBy, ...body }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        if (res.status === 409) router.refresh();
+        throw new Error(err?.error ?? "שמירה נכשלה");
+      }
+      return (await res.json()).mark as ReviewMarkView | null;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "שמירה נכשלה");
+      return undefined;
+    }
+  }
+
+  async function setContent(col: ReviewColumn, status: "approved" | "rejected") {
+    const mark = await putMark(col, { kind: "content", action: "toggle", status, seenChangeIds: col.changes.map((c) => c.id) });
+    if (mark === undefined) return;
+    patchColumn(col.key, (c) => ({ ...c, content: mark, changes: mark?.status === "approved" ? [] : c.changes }));
+  }
+  async function setContentNote(col: ReviewColumn, note: string) {
+    const mark = await putMark(col, { kind: "content", action: "set", status: "rejected", note });
+    if (mark !== undefined) patchColumn(col.key, (c) => ({ ...c, content: mark }));
+  }
+  async function setCensorship(col: ReviewColumn, part: 1 | 2, status: string) {
+    const mark = await putMark(col, { kind: "censorship", part, status: status || null });
+    if (mark === undefined) return;
+    patchColumn(col.key, (c) => (part === 1 && c.part1 ? { ...c, part1: { ...c.part1, censorship: mark } } : part === 2 && c.part2 ? { ...c, part2: { ...c.part2, censorship: mark } } : c));
+  }
+  async function setTechnical(col: ReviewColumn, checked: boolean, note?: string) {
+    const mark = await putMark(col, { kind: "technical", part: 1, checked, note });
+    if (mark !== undefined) patchColumn(col.key, (c) => (c.part1 ? { ...c, part1: { ...c.part1, technical: mark } } : c));
+  }
+  async function saveHosts(col: ReviewColumn, names: string) {
+    setError(null);
+    const res = await fetch("/api/review/hosts", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dayId: col.dayId, names }),
+    });
+    if (!res.ok) setError((await res.json().catch(() => null))?.error ?? "שמירת השמות נכשלה");
+    else patchColumn(col.key, (c) => (c.part2 ? { ...c, part2: { ...c.part2, hostNames: names.trim() } } : c));
+  }
+
+  const cols = week.columns;
+  const bodyRows = 17;
+  const prev = weekStartParam(addDays(parseWeekParam(week.weekStart), -7));
+  const next = weekStartParam(addDays(parseWeekParam(week.weekStart), 7));
+
+  return (
+    <main dir="rtl" className="mx-auto max-w-[1700px] px-3 py-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Link href={`/review/${prev}`} className="inline-flex items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-4 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-100">
+          <ChevronRight className="h-4 w-4" /> שבוע קודם
+        </Link>
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-blue-900">בדיקה שבועית · <span className="tabular-nums">{week.rangeLabel}</span></h1>
+          <div className="text-xs text-slate-500">
+            תחילה <span className="tabular-nums">{week.startTime}</span> · יעד סיום <span className="tabular-nums">{week.targetEnd}</span>
+            {!canReview && " · צפייה בלבד"}
+          </div>
+        </div>
+        <Link href={`/review/${next}`} className="inline-flex items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-4 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-100">
+          שבוע הבא <ChevronLeft className="h-4 w-4" />
+        </Link>
+      </div>
+
+      {week.hasOpenChanges && (
+        <div className="mb-3 rounded-md border border-orange-300 bg-orange-100 px-3 py-1.5 text-center text-sm font-semibold text-orange-800">
+          בשבוע זה יש שינויים בשיעורים שטרם אושרו מחדש
+        </div>
+      )}
+      {error && <div className="mb-3 rounded-md border border-red-300 bg-red-100 px-3 py-1.5 text-center text-sm text-red-700">{error}</div>}
+
+      <table className="w-full table-fixed border-separate border-spacing-x-1.5 border-spacing-y-0">
+        <colgroup>
+          <col style={{ width: "7.5rem" }} />
+          {cols.map((c) => <col key={c.key} />)}
+        </colgroup>
+        <thead>
+          <tr>
+            <th />
+            {cols.map((c) => (
+              <th key={c.key} scope="col" className={`rounded-t-lg border ${BORDER} bg-blue-100 px-1 py-2 text-center text-blue-900`}>
+                <div className="text-base font-bold leading-tight">{c.title}</div>
+                <div className="text-[13px] font-normal tabular-nums">{c.date}</div>
+                {c.changes.length > 0 && (
+                  <div className="mt-1 space-y-0.5">
+                    {c.changes.map((ch) => (
+                      <div key={ch.id} className="rounded bg-orange-200 px-1 text-[11px] font-semibold text-orange-800">
+                        {CHANGE_LABELS[ch.kind]}{ch.part ? ` · חלק ${ch.part}` : ""}
+                        {ch.previous && <div className="font-normal">היה: {ch.previous}</div>}
+                        <div className="font-normal tabular-nums">{dayFmt.format(new Date(ch.createdAt))}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {/* content approval */}
+          <Row label="בדיקה ואישור" cols={cols} rowSpanFor={bodyRows}
+            cell={(c) => {
+              const m = c.content;
+              const tone = m?.status === "approved" ? "bg-green-300" : m?.status === "rejected" ? "bg-red-300" : "";
+              return (
+                <td key={c.key} className={`${CELL} ${tone}`}>
+                  <div className="flex flex-col items-center gap-1">
+                    <button disabled={!canReview} onClick={() => setContent(c, "approved")}
+                      className={`${btn} ${m?.status === "approved" ? "border-green-700 bg-green-700 text-white" : "border-blue-300 bg-white text-blue-800 hover:bg-blue-50"}`}>מאושר</button>
+                    <button disabled={!canReview} onClick={() => setContent(c, "rejected")}
+                      className={`${btn} ${m?.status === "rejected" ? "border-red-700 bg-red-700 text-white" : "border-blue-300 bg-white text-blue-800 hover:bg-blue-50"}`}>לא מאושר</button>
+                    {m?.status === "rejected" && (
+                      <NoteBox key={m.markedAt} value={m.note ?? ""} disabled={!canReview} onSave={(v) => setContentNote(c, v)} />
+                    )}
+                    {m?.status == null && m?.stale && <div className="text-[11px] font-semibold text-orange-700">השיעור השתנה, יש לבדוק שוב</div>}
+                    {m?.status && <Stamp m={m} />}
+                  </div>
+                </td>
+              );
+            }}
+          />
+
+          {/* part 1 */}
+          <Row label="חלק 1" cols={cols} labelClass={PART} cellClass={PART} cell={(c) => c.part1 && <td key={c.key} className={PART}>{c.part1.title ?? "חלק 1"}</td>} />
+          <Row label="מאמר" cols={cols} cell={(c) => c.part1 && (
+            <td key={c.key} className={`${CELL} text-sm font-medium`}>
+              <div>{c.part1.articleName ?? "—"}</div>
+              {c.part1.articlePage && <div>{c.part1.articlePage}</div>}
+              {c.part1.articleDate && <div className="tabular-nums">{c.part1.articleDate}</div>}
+            </td>
+          )} />
+          <Row label="קריאת מאמר" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.readingDur} />} />
+          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.recordedDur} />} />
+          <Row label="קישורים" cols={cols} cell={(c) => c.part1 && <td key={c.key} className={CELL}><Links links={c.part1.links} /></td>} />
+          <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part1 && <CensorCell key={c.key} col={c} part={1} mark={c.part1.censorship} disabled={!canReview} onChange={setCensorship} />} />
+          <Row label={<>בדיקה<div className="text-[11px] font-normal">סאונד, וידאו, סנכרון, מקורות</div></>} cols={cols}
+            cell={(c) => c.part1 && (
+              <td key={c.key} className={`${CELL} ${c.part1.technical?.checked ? "bg-green-300" : ""}`}>
+                <label className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2 py-0.5 text-xs font-medium text-blue-800">
+                  <input type="checkbox" disabled={!canReview} checked={!!c.part1.technical?.checked} onChange={(e) => setTechnical(c, e.target.checked)} />
+                  נבדק
+                </label>
+                {c.part1.technical?.checked && (
+                  <>
+                    <NoteBox key={c.part1.technical.markedAt} value={c.part1.technical.note ?? ""} disabled={!canReview} onSave={(v) => setTechnical(c, true, v)} />
+                    <Stamp m={c.part1.technical} />
+                  </>
+                )}
+              </td>
+            )} />
+          <Row label="סדנת סיכום" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.workshopDur} />} />
+
+          {/* part 2 */}
+          <Row label="חלק 2" cols={cols} labelClass={PART} cell={(c) => c.part2 && <td key={c.key} className={PART}>{c.part2.title ?? "חלק 2"}</td>} />
+          <Row label="מקור" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.source} small />} />
+          <Row label="מנחים" cols={cols} cell={(c) => c.part2 && (
+            <td key={c.key} className={CELL}>
+              <HostInput key={c.part2.hostNames} value={c.part2.hostNames} disabled={!canReview || c.part2.hostSlotIds.length === 0} onSave={(v) => saveHosts(c, v)} />
+              <div className="mt-0.5 space-y-0.5 tabular-nums">{c.part2.hostTimes.map((t, i) => <div key={i}>{t}</div>)}</div>
+            </td>
+          )} />
+          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.recordedDur} />} />
+          <Row label="קישורים" cols={cols} cell={(c) => c.part2 && <td key={c.key} className={CELL}><Links links={c.part2.links} /></td>} />
+          <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part2 && <CensorCell key={c.key} col={c} part={2} mark={c.part2.censorship} disabled={!canReview} onChange={setCensorship} />} />
+
+          {/* summary */}
+          <Row label="סה״כ מנחים + מוקלט" cols={cols} cell={(c) => c.prepared && <Cell key={c.key} v={c.hostsPlusRecordedDur} />} />
+          <Row label="שעת סיום" cols={cols} last cell={(c) => c.prepared && (
+            <td key={c.key} className={`${CELL} rounded-b-lg`}>
+              <div className="font-semibold tabular-nums">{c.endTime}</div>
+              {c.overSec != null && c.overSec !== 0 && (
+                <div className={`text-xs font-semibold tabular-nums ${c.overSec > 0 ? "text-red-600" : "text-orange-600"}`}>
+                  {c.overSec > 0 ? `חריגה ${formatDurationSec(c.overSec)}` : `חסר ${formatDurationSec(-c.overSec)}`}
+                </div>
+              )}
+              {c.overSec === 0 && <div className="text-xs font-semibold text-green-700">בדיוק</div>}
+            </td>
+          )} />
+        </tbody>
+      </table>
+    </main>
+  );
+}
+
+// ─── small pieces ────────────────────────────────────────────────────────────
+
+/** One table row: a label cell + one cell per column. An unprepared column renders a single rowSpan placeholder in the first row only. */
+function Row({ label, cols, cell, labelClass, rowSpanFor, last }: {
+  label: React.ReactNode;
+  cols: ReviewColumn[];
+  cell: (c: ReviewColumn) => React.ReactNode;
+  labelClass?: string;
+  cellClass?: string;
+  rowSpanFor?: number;
+  last?: boolean;
+}) {
+  return (
+    <tr>
+      <th scope="row" className={`${labelClass ?? LABEL} ${last ? "rounded-b-lg" : ""}`}>{label}</th>
+      {cols.map((c) => {
+        if (!c.prepared) {
+          return rowSpanFor ? (
+            <td key={c.key} rowSpan={rowSpanFor} className={`border ${BORDER} bg-slate-50 px-2 text-center align-middle text-sm font-semibold text-slate-400`}>
+              עדיין לא הוכן ליינאפ
+            </td>
+          ) : <Fragment key={c.key} />;
+        }
+        // prepared column, but this part is missing → empty cell keeps the grid aligned
+        return cell(c) || <td key={c.key} className={`${CELL} bg-slate-50 text-slate-300`}>—</td>;
+      })}
+    </tr>
+  );
+}
+
+function Cell({ v, small }: { v: string | null | undefined; small?: boolean }) {
+  return <td className={`${CELL} tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>{v ?? <span className="text-slate-300">—</span>}</td>;
+}
+
+function CensorCell({ col, part, mark, disabled, onChange }: {
+  col: ReviewColumn; part: 1 | 2; mark: ReviewMarkView | null; disabled: boolean;
+  onChange: (c: ReviewColumn, part: 1 | 2, status: string) => void;
+}) {
+  const tone = mark?.status === "approved" ? "bg-green-300" : mark?.status === "progress" ? "bg-orange-300" : mark?.status === "edited" ? "bg-violet-300" : "";
+  return (
+    <td className={`${CELL} ${tone}`}>
+      <select disabled={disabled} value={mark?.status ?? ""} onChange={(e) => onChange(col, part, e.target.value)}
+        className="w-full rounded-md border border-blue-300 bg-white px-1 py-0.5 text-xs text-blue-900">
+        <option value="">לא נבחר</option>
+        {Object.entries(CENSORSHIP_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <Stamp m={mark} />
+    </td>
+  );
+}
+
+/** Shows an explicit save button as soon as the text differs from what's saved (blur also saves). */
+function SaveButton({ dirty, onClick }: { dirty: boolean; onClick: () => void }) {
+  if (!dirty) return null;
+  return (
+    <div className="mt-0.5 flex items-center justify-center gap-1">
+      <span className="text-[10px] font-semibold text-orange-700">לא נשמר</span>
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClick}
+        className="rounded-md border border-blue-600 bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700">
+        שמור
+      </button>
+    </div>
+  );
+}
+
+function NoteBox({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const dirty = v !== value;
+  return (
+    <>
+      <textarea dir="rtl" rows={2} disabled={disabled} value={v} placeholder="הערות" onChange={(e) => setV(e.target.value)}
+        onBlur={() => dirty && onSave(v)}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && dirty) onSave(v); }}
+        className="mt-1 w-full resize-y rounded-md border border-blue-300 bg-white px-1 py-0.5 text-xs text-slate-700" />
+      {!disabled && <SaveButton dirty={dirty} onClick={() => onSave(v)} />}
+    </>
+  );
+}
+
+function HostInput({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const dirty = v.trim() !== value;
+  return (
+    <>
+      <input dir="rtl" disabled={disabled} value={v} placeholder="שמות המנחים" onChange={(e) => setV(e.target.value)}
+        onBlur={() => dirty && onSave(v)}
+        onKeyDown={(e) => { if (e.key === "Enter" && dirty) onSave(v); }}
+        className="w-full rounded-md border border-blue-300 bg-white px-1 py-0.5 text-center text-xs text-blue-900 disabled:bg-transparent disabled:border-transparent" />
+      {!disabled && <SaveButton dirty={dirty} onClick={() => onSave(v)} />}
+    </>
+  );
+}
