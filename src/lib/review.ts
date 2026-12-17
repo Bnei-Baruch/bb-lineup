@@ -80,7 +80,7 @@ function partSnapshot(slots: DaySlot[]): PartSnapshot {
   const rec = slots.find((s) => s.slotType === "recorded_lesson") ?? lessonSlots[0];
   const art = slots.find((s) => s.slotType === "article_reading");
   const label =
-    Array.from(new Set([art?.lesson?.articleSourceRef ?? art?.label, rec?.lesson?.sourceRef].filter(Boolean))).join(" · ") ||
+    Array.from(new Set([art?.label ?? art?.studyMaterialSourceRef ?? art?.lesson?.articleSourceRef, rec?.lesson?.sourceRef].filter(Boolean))).join(" · ") ||
     slots.find((s) => HOST_TYPES.includes(s.slotType))?.label ||
     "";
   const contentSlots = slots.filter((s) => s.lessonId || s.lessonPartId || CONTENT_TYPES.includes(s.slotType));
@@ -225,6 +225,13 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
     fetchTemplates().catch(() => []),
   ]);
 
+  // The article shown is the one in the slot (its link/label), which can differ from the linked lesson's own
+  // article — so resolve its page from the slot's link, the same way the lineup week page does.
+  const srcIdOf = (link: string | null | undefined) => link?.match(/\/sources\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+  const articleSrcIds = Array.from(new Set(days.flatMap((d) => d.slots.filter((x) => x.slotType === "article_reading").map((x) => srcIdOf(x.studyMaterialLink)).filter(Boolean) as string[])));
+  const articleSources = articleSrcIds.length ? await prisma.articleSource.findMany({ where: { id: { in: articleSrcIds } }, select: { id: true, bookPage: true } }) : [];
+  const articlePageById = new Map(articleSources.map((a) => [a.id, a.bookPage]));
+
   const columns: ReviewColumn[] = COLUMN_DEFS.map((def) => {
     const day = days.find((d) => d.dayOfWeek === def.dayOfWeek && d.sessionIndex === def.sessionIndex);
     const date = fmtDate(dayDate(weekStart, def.dayOfWeek))!;
@@ -262,13 +269,19 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       const art = p1.find((s) => s.slotType === "article_reading");
       const rec = p1.find((s) => s.slotType === "recorded_lesson");
       const lesson = rec?.lesson ?? art?.lesson ?? null;
-      const page = art?.studyMaterialSource?.bookPage ?? art?.lesson?.articleSource?.bookPage ?? null;
+      const artSrcId = srcIdOf(art?.studyMaterialLink);
+      const page = (artSrcId ? articlePageById.get(artSrcId) : null) ?? (artSrcId ? null : art?.studyMaterialSource?.bookPage ?? art?.lesson?.articleSource?.bookPage) ?? null;
+      // The article's date is the recording date of the lesson whose article this slot reads (matched by link).
+      const artLink = art?.studyMaterialLink ?? null;
+      const dateLesson = artLink
+        ? [rec?.lesson, art?.lesson].find((l) => l && (l.articleSourceLink === artLink || l.kmPageLink === artLink)) ?? null
+        : art?.lesson ?? rec?.lesson ?? null;
       const workshop = [...p1].reverse().find((s) => s.slotType === "workshop" && (s.durationSec ?? 0) > 0);
       part1 = {
         title: partTitleOf(p1),
-        articleName: art?.lesson?.articleSourceRef ?? art?.label ?? null,
+        articleName: art?.label ?? art?.studyMaterialSourceRef ?? art?.lesson?.articleSourceRef ?? null,
         articlePage: page ? `עמ' ${page}` : null,
-        articleDate: fmtDate(art?.lesson?.recordingDate ?? rec?.lesson?.recordingDate),
+        articleDate: fmtDate(dateLesson?.recordingDate),
         readingDur: dur(art ? slotDur(art) : null),
         recordedDur: dur(rec ? slotDur(rec) : null),
         workshopDur: dur(workshop?.durationSec),
