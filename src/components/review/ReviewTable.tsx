@@ -319,20 +319,44 @@ function CensorCell({ col, part, mark, disabled, onChange }: {
   );
 }
 
+/** Shows an explicit save button as soon as the text differs from what's saved (blur also saves). */
+function SaveButton({ dirty, onClick }: { dirty: boolean; onClick: () => void }) {
+  if (!dirty) return null;
+  return (
+    <div className="mt-0.5 flex items-center justify-center gap-1">
+      <span className="text-[10px] font-semibold text-orange-700">לא נשמר</span>
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClick}
+        className="rounded-md border border-blue-600 bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700">
+        שמור
+      </button>
+    </div>
+  );
+}
+
 function NoteBox({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
+  const dirty = v !== value;
   return (
-    <textarea dir="rtl" rows={2} disabled={disabled} value={v} placeholder="הערות" onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== value && onSave(v)}
-      className="mt-1 w-full resize-y rounded-md border border-blue-300 bg-white px-1 py-0.5 text-xs text-slate-700" />
+    <>
+      <textarea dir="rtl" rows={2} disabled={disabled} value={v} placeholder="הערות" onChange={(e) => setV(e.target.value)}
+        onBlur={() => dirty && onSave(v)}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && dirty) onSave(v); }}
+        className="mt-1 w-full resize-y rounded-md border border-blue-300 bg-white px-1 py-0.5 text-xs text-slate-700" />
+      {!disabled && <SaveButton dirty={dirty} onClick={() => onSave(v)} />}
+    </>
   );
 }
 
 function HostInput({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
   const [v, setV] = useState(value);
+  const dirty = v.trim() !== value;
   return (
-    <input dir="rtl" disabled={disabled} value={v} placeholder="שמות המנחים" onChange={(e) => setV(e.target.value)}
-      onBlur={() => v.trim() !== value && onSave(v)}
-      className="w-full rounded-md border border-blue-300 bg-white px-1 py-0.5 text-center text-xs text-blue-900 disabled:bg-transparent disabled:border-transparent" />
+    <>
+      <input dir="rtl" disabled={disabled} value={v} placeholder="שמות המנחים" onChange={(e) => setV(e.target.value)}
+        onBlur={() => dirty && onSave(v)}
+        onKeyDown={(e) => { if (e.key === "Enter" && dirty) onSave(v); }}
+        className="w-full rounded-md border border-blue-300 bg-white px-1 py-0.5 text-center text-xs text-blue-900 disabled:bg-transparent disabled:border-transparent" />
+      {!disabled && <SaveButton dirty={dirty} onClick={() => onSave(v)} />}
+    </>
   );
 }
