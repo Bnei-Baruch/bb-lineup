@@ -31,7 +31,7 @@ export function AppNav() {
 
   return (
     <nav className="border-b border-border bg-card sticky top-0 z-50">
-      <div className="flex items-center gap-1 px-4 h-12">
+      <div className="flex items-center gap-1 px-2 md:px-4 h-12 overflow-x-auto whitespace-nowrap">
         <Link
           href="/lineup"
           className={cn(

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { cloneElement, Fragment, isValidElement, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -19,8 +19,8 @@ import {
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 const BORDER = "border-blue-300";
-const CELL = `border ${BORDER} px-1 py-1 text-center align-middle text-[13px] text-slate-700`;
-const LABEL = `border ${BORDER} bg-slate-100 px-2 py-1 text-center align-middle text-[13px] font-semibold text-blue-900`;
+const CELL = `border ${BORDER} px-1 py-1.5 text-center align-middle text-[13px] text-slate-700`;
+const LABEL = `border ${BORDER} bg-slate-100 px-1 py-1 md:px-2 text-center align-middle text-[13px] font-semibold text-blue-900`;
 const PART = `border ${BORDER} bg-yellow-100 px-1 py-1 text-center align-middle text-sm font-bold text-blue-900`;
 
 // Fixed zone so server-rendered and client-rendered text are identical (no hydration mismatch).
@@ -57,7 +57,7 @@ function Links({ links }: { links: ReviewLinks }) {
   );
 }
 
-const btn = "rounded-md border px-2 py-0.5 text-xs font-medium transition-colors disabled:cursor-default";
+const btn = "rounded-md border px-3 py-1.5 text-sm md:px-2 md:py-0.5 md:text-xs font-medium transition-colors disabled:cursor-default";
 
 // ─── main component ──────────────────────────────────────────────────────────
 
@@ -66,6 +66,13 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
   const router = useRouter();
   const [week, setWeek] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  // Phones show one day at a time; `sel` is the visible column key (desktop shows all columns).
+  const [sel, setSel] = useState(initial.columns.find((c) => c.prepared)?.key ?? initial.columns[0].key);
+  useEffect(() => {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Jerusalem" }));
+    const today = initial.columns.find((c) => c.sessionIndex === 0 && c.dayOfWeek === now.getDay() && c.date === `${String(now.getDate()).padStart(2, "0")}.${String(now.getMonth() + 1).padStart(2, "0")}.${now.getFullYear()}`);
+    if (today) setSel(today.key);
+  }, [initial]);
 
   const markedBy = userName ?? "";
 
@@ -131,19 +138,20 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
   const next = weekStartParam(addDays(parseWeekParam(week.weekStart), 7));
 
   return (
-    <main dir="rtl" className="mx-auto max-w-[1700px] px-3 py-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <Link href={`/review/${prev}`} className="inline-flex items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-4 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-100">
+    <main dir="rtl" className="mx-auto max-w-[1700px] px-2 py-3 md:px-3 md:py-4">
+      <style dangerouslySetInnerHTML={{ __html: `@media (max-width: 767px){ [data-col]:not([data-col="${sel}"]){display:none} }` }} />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <Link href={`/review/${prev}`} className="order-2 inline-flex items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-100 md:order-none md:px-4">
           <ChevronRight className="h-4 w-4" /> שבוע קודם
         </Link>
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-blue-900">בדיקה שבועית · <span className="tabular-nums">{week.rangeLabel}</span></h1>
+        <div className="order-1 w-full text-center md:order-none md:w-auto">
+          <h1 className="text-lg font-bold text-blue-900 md:text-2xl">בדיקה שבועית · <span className="tabular-nums">{week.rangeLabel}</span></h1>
           <div className="text-xs text-slate-500">
             תחילה <span className="tabular-nums">{week.startTime}</span> · יעד סיום <span className="tabular-nums">{week.targetEnd}</span>
             {!canReview && " · צפייה בלבד"}
           </div>
         </div>
-        <Link href={`/review/${next}`} className="inline-flex items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-4 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-100">
+        <Link href={`/review/${next}`} className="order-3 inline-flex items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-800 hover:bg-blue-100 md:order-none md:px-4">
           שבוע הבא <ChevronLeft className="h-4 w-4" />
         </Link>
       </div>
@@ -155,16 +163,23 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
       )}
       {error && <div className="mb-3 rounded-md border border-red-300 bg-red-100 px-3 py-1.5 text-center text-sm text-red-700">{error}</div>}
 
-      <table className="w-full table-fixed border-separate border-spacing-x-1.5 border-spacing-y-0">
-        <colgroup>
-          <col style={{ width: "7.5rem" }} />
-          {cols.map((c) => <col key={c.key} />)}
-        </colgroup>
+      <div className="mb-2 flex gap-1 overflow-x-auto pb-1 md:hidden" role="tablist" aria-label="בחירת יום">
+        {cols.map((c) => (
+          <button key={c.key} role="tab" aria-selected={sel === c.key} onClick={() => setSel(c.key)}
+            className={`relative shrink-0 rounded-lg border px-3 py-1.5 text-center text-sm font-semibold ${sel === c.key ? "border-blue-700 bg-blue-700 text-white" : "border-blue-300 bg-blue-50 text-blue-900"}`}>
+            <div className="leading-tight">{c.title}</div>
+            <div className="text-[11px] font-normal tabular-nums leading-tight">{c.date.slice(0, 5)}</div>
+            {c.changes.length > 0 && <span className="absolute -top-1 -left-1 h-2.5 w-2.5 rounded-full bg-orange-500" aria-label="יש שינויים" />}
+          </button>
+        ))}
+      </div>
+
+      <table className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-0 md:border-spacing-x-1.5">
         <thead>
           <tr>
-            <th />
+            <th className="w-24 md:w-[7.5rem]" />
             {cols.map((c) => (
-              <th key={c.key} scope="col" className={`rounded-t-lg border ${BORDER} bg-blue-100 px-1 py-2 text-center text-blue-900`}>
+              <th key={c.key} data-col={c.key} scope="col" className={`rounded-t-lg border ${BORDER} bg-blue-100 px-1 py-2 text-center text-blue-900`}>
                 <div className="text-base font-bold leading-tight">{c.title}</div>
                 <div className="text-[13px] font-normal tabular-nums">{c.date}</div>
                 {c.changes.length > 0 && (
@@ -222,7 +237,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
           <Row label={<>בדיקה<div className="text-[11px] font-normal">סאונד, וידאו, סנכרון, מקורות</div></>} cols={cols}
             cell={(c) => c.part1 && (
               <td key={c.key} className={`${CELL} ${c.part1.technical?.checked ? "bg-green-300" : ""}`}>
-                <label className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2 py-0.5 text-xs font-medium text-blue-800">
+                <label className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-sm font-medium text-blue-800 md:px-2 md:py-0.5 md:text-xs">
                   <input type="checkbox" disabled={!canReview} checked={!!c.part1.technical?.checked} onChange={(e) => setTechnical(c, e.target.checked)} />
                   נבדק
                 </label>
@@ -286,31 +301,33 @@ function Row({ label, cols, cell, labelClass, rowSpanFor, last }: {
       {cols.map((c) => {
         if (!c.prepared) {
           return rowSpanFor ? (
-            <td key={c.key} rowSpan={rowSpanFor} className={`border ${BORDER} bg-slate-50 px-2 text-center align-middle text-sm font-semibold text-slate-400`}>
+            <td key={c.key} data-col={c.key} rowSpan={rowSpanFor} className={`border ${BORDER} bg-slate-50 px-2 text-center align-middle text-sm font-semibold text-slate-400`}>
               עדיין לא הוכן ליינאפ
             </td>
           ) : <Fragment key={c.key} />;
         }
         // prepared column, but this part is missing → empty cell keeps the grid aligned
-        return cell(c) || <td key={c.key} className={`${CELL} bg-slate-50 text-slate-300`}>—</td>;
+        const el = cell(c);
+        if (isValidElement(el)) return cloneElement(el as React.ReactElement<{ "data-col"?: string }>, { "data-col": c.key });
+        return <td key={c.key} data-col={c.key} className={`${CELL} bg-slate-50 text-slate-300`}>—</td>;
       })}
     </tr>
   );
 }
 
-function Cell({ v, small }: { v: string | null | undefined; small?: boolean }) {
-  return <td className={`${CELL} tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>{v ?? <span className="text-slate-300">—</span>}</td>;
+function Cell({ v, small, "data-col": dataCol }: { v: string | null | undefined; small?: boolean; "data-col"?: string }) {
+  return <td data-col={dataCol} className={`${CELL} tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>{v ?? <span className="text-slate-300">—</span>}</td>;
 }
 
-function CensorCell({ col, part, mark, disabled, onChange }: {
-  col: ReviewColumn; part: 1 | 2; mark: ReviewMarkView | null; disabled: boolean;
+function CensorCell({ col, part, mark, disabled, onChange, "data-col": dataCol }: {
+  col: ReviewColumn; part: 1 | 2; mark: ReviewMarkView | null; disabled: boolean; "data-col"?: string;
   onChange: (c: ReviewColumn, part: 1 | 2, status: string) => void;
 }) {
   const tone = mark?.status === "approved" ? "bg-green-300" : mark?.status === "progress" ? "bg-orange-300" : mark?.status === "edited" ? "bg-violet-300" : "";
   return (
-    <td className={`${CELL} ${tone}`}>
+    <td data-col={dataCol} className={`${CELL} ${tone}`}>
       <select disabled={disabled} value={mark?.status ?? ""} onChange={(e) => onChange(col, part, e.target.value)}
-        className="w-full rounded-md border border-blue-300 bg-white px-1 py-0.5 text-xs text-blue-900">
+        className="w-full rounded-md border border-blue-300 bg-white px-1 py-1.5 text-base text-blue-900 md:py-0.5 md:text-xs">
         <option value="">לא נבחר</option>
         {Object.entries(CENSORSHIP_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
@@ -326,7 +343,7 @@ function SaveButton({ dirty, onClick }: { dirty: boolean; onClick: () => void })
     <div className="mt-0.5 flex items-center justify-center gap-1">
       <span className="text-[10px] font-semibold text-orange-700">לא נשמר</span>
       <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClick}
-        className="rounded-md border border-blue-600 bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700">
+        className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 md:px-2 md:py-0.5 md:text-[11px]">
         שמור
       </button>
     </div>
@@ -341,7 +358,7 @@ function NoteBox({ value, disabled, onSave }: { value: string; disabled: boolean
       <textarea dir="rtl" rows={2} disabled={disabled} value={v} placeholder="הערות" onChange={(e) => setV(e.target.value)}
         onBlur={() => dirty && onSave(v)}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && dirty) onSave(v); }}
-        className="mt-1 w-full resize-y rounded-md border border-blue-300 bg-white px-1 py-0.5 text-xs text-slate-700" />
+        className="mt-1 w-full resize-y rounded-md border border-blue-300 bg-white px-1 py-0.5 text-base text-slate-700 md:text-xs" />
       {!disabled && <SaveButton dirty={dirty} onClick={() => onSave(v)} />}
     </>
   );
@@ -355,7 +372,7 @@ function HostInput({ value, disabled, onSave }: { value: string; disabled: boole
       <input dir="rtl" disabled={disabled} value={v} placeholder="שמות המנחים" onChange={(e) => setV(e.target.value)}
         onBlur={() => dirty && onSave(v)}
         onKeyDown={(e) => { if (e.key === "Enter" && dirty) onSave(v); }}
-        className="w-full rounded-md border border-blue-300 bg-white px-1 py-0.5 text-center text-xs text-blue-900 disabled:bg-transparent disabled:border-transparent" />
+        className="w-full rounded-md border border-blue-300 bg-white px-1 py-1 text-center text-base text-blue-900 disabled:bg-transparent disabled:border-transparent md:py-0.5 md:text-xs" />
       {!disabled && <SaveButton dirty={dirty} onClick={() => onSave(v)} />}
     </>
   );
