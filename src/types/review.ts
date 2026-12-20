@@ -61,7 +61,7 @@ export interface ReviewPart2 {
   source: string | null; // source / lesson / date
   hostNames: string;
   hostSlotIds: string[];
-  hostTimes: string[]; // HH:MM:SS per host block
+  hostTotal: string | null; // HH:MM:SS, all host blocks (before and after the recording) summed
   recordedDur: string | null;
   links: ReviewLinks;
   censorship: ReviewMarkView | null;
