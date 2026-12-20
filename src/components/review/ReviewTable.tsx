@@ -175,9 +175,9 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
       <table className="w-full table-fixed border-separate border-spacing-x-0 border-spacing-y-0 md:border-spacing-x-1.5">
         <thead>
           <tr>
-            <th className="w-24 md:w-[7.5rem]" />
+            <th className="sticky top-12 z-30 w-24 bg-white md:w-[7.5rem]" />
             {cols.map((c) => (
-              <th key={c.key} data-col={c.key} scope="col" className={`rounded-t-lg border ${BORDER} bg-blue-100 px-1 py-2 text-center text-blue-900`}>
+              <th key={c.key} data-col={c.key} scope="col" className={`sticky top-12 z-30 rounded-t-lg border ${BORDER} bg-blue-100 px-1 py-2 text-center text-blue-900 shadow-sm`}>
                 <div className="text-base font-bold leading-tight">{c.title}</div>
                 <div className="text-[13px] font-normal tabular-nums">{c.date}</div>
               </th>
@@ -201,6 +201,13 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
                       <NoteBox key={m.markedAt} value={m.note ?? ""} disabled={!canReview} onSave={(v) => setContentNote(c, v)} />
                     )}
                     {!m?.status && (m?.stale || c.changes.length > 0) && <div className="text-[11px] font-semibold text-orange-700">השיעור השתנה, יש לבדוק שוב</div>}
+                    {!m?.status && m?.note && (
+                      <div className="w-full">
+                        <div className="text-[11px] font-semibold text-slate-600">הערות קודמות</div>
+                        <textarea readOnly dir="rtl" rows={3} value={m.note} className="w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-1 py-0.5 text-base text-slate-700 md:text-xs" />
+                        <Stamp m={m} />
+                      </div>
+                    )}
                     {m?.status && <Stamp m={m} />}
                   </div>
                 </td>
