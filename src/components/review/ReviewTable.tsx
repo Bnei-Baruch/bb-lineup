@@ -257,7 +257,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
           <Row label="מנחים" cols={cols} cell={(c) => c.part2 && (
             <td key={c.key} className={CELL}>
               <HostInput key={c.part2.hostNames} value={c.part2.hostNames} disabled={!canReview || c.part2.hostSlotIds.length === 0} onSave={(v) => saveHosts(c, v)} />
-              <div className="mt-0.5 space-y-0.5 tabular-nums">{c.part2.hostTimes.map((t, i) => <div key={i}>{t}</div>)}</div>
+              <div className="mt-0.5 tabular-nums">{c.part2.hostTotal ?? <span className="text-slate-300">—</span>}</div>
             </td>
           )} />
           <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.recordedDur} />} />

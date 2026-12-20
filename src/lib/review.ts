@@ -312,7 +312,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
         source: sourceBits.length ? sourceBits.join(" · ") : null,
         hostNames: hostSlots.find((s) => s.groupLeader)?.groupLeader ?? "",
         hostSlotIds: hostSlots.map((s) => s.id),
-        hostTimes: hostSecs.filter((x) => x > 0).map((x) => formatDurationSec(x)),
+        hostTotal: dur(hostSecs.reduce((a, b) => a + b, 0)),
         recordedDur: dur(recSec),
         links: { video: lesson?.videoLink ?? lesson?.kmPageLink ?? null, transcript: lesson?.transcriptionLink ?? null },
         censorship: mark("censorship", 2),
