@@ -170,7 +170,7 @@ export async function syncDayReview(dayId: string): Promise<void> {
   // The whole-lesson content approval resets; censorship and technical checks reset only for the changed part(s).
   await prisma.reviewMark.updateMany({
     where: { dayId, kind: "content" },
-    data: { status: null, note: null, stale: true, fingerprint },
+    data: { status: null, stale: true, fingerprint }, // note/markedBy/markedAt are kept: shown as "previous notes"
   });
   await prisma.reviewMark.deleteMany({
     where: { dayId, kind: { in: ["censorship", "technical"] }, part: { in: Array.from(new Set(changes.map((c) => c.part))) } },
