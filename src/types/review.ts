@@ -49,8 +49,10 @@ export interface ReviewPart1 {
   articlePage: string | null;
   articleDate: string | null; // DD.MM.YYYY
   readingDur: string | null; // HH:MM:SS
-  recordedDur: string | null;
-  workshopDur: string | null;
+  recordedDur: string | null; // total of all recorded segments
+  recordedCount: number;
+  workshopDur: string | null; // total of all timed workshops
+  workshopCount: number;
   links: ReviewLinks;
   censorship: ReviewMarkView | null;
   technical: ReviewMarkView | null;
@@ -62,7 +64,8 @@ export interface ReviewPart2 {
   hostNames: string;
   hostSlotIds: string[];
   hostTotal: string | null; // HH:MM:SS, all host blocks (before and after the recording) summed
-  recordedDur: string | null;
+  recordedDur: string | null; // total of all recorded segments
+  recordedCount: number;
   links: ReviewLinks;
   censorship: ReviewMarkView | null;
 }

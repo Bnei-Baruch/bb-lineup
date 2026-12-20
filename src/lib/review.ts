@@ -276,15 +276,20 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       const dateLesson = artLink
         ? [rec?.lesson, art?.lesson].find((l) => l && (l.articleSourceLink === artLink || l.kmPageLink === artLink)) ?? null
         : art?.lesson ?? rec?.lesson ?? null;
-      const workshop = [...p1].reverse().find((s) => s.slotType === "workshop" && (s.durationSec ?? 0) > 0);
+      // every recorded segment and every timed workshop of the part (a lesson can be split in two, each followed by a workshop)
+      const recSecs1 = p1.filter((s) => s.slotType === "recorded_lesson").map((s) => slotDur(s)).filter((x) => x > 0);
+      const workshopSecs = p1.filter((s) => s.slotType === "workshop" && (s.durationSec ?? 0) > 0).map((s) => s.durationSec as number);
+      const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
       part1 = {
         title: partTitleOf(p1),
         articleName: art?.label ?? art?.studyMaterialSourceRef ?? art?.lesson?.articleSourceRef ?? null,
         articlePage: page ? `עמ' ${page}` : null,
         articleDate: fmtDate(dateLesson?.recordingDate),
         readingDur: dur(art ? slotDur(art) : null),
-        recordedDur: dur(rec ? slotDur(rec) : null),
-        workshopDur: dur(workshop?.durationSec),
+        recordedDur: dur(sum(recSecs1)),
+        recordedCount: recSecs1.length,
+        workshopDur: dur(sum(workshopSecs)),
+        workshopCount: workshopSecs.length,
         links: {
           article: art?.studyMaterialLink ?? art?.lesson?.articleSourceLink ?? null,
           video: lesson?.videoLink ?? lesson?.kmPageLink ?? null,
@@ -300,10 +305,12 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
     let hostsPlusRecorded: number | null = null;
     const p2 = parts.get(2);
     if (p2) {
-      const rec = p2.find((s) => s.slotType === "recorded_lesson");
+      const recs = p2.filter((s) => s.slotType === "recorded_lesson");
+      const rec = recs[0];
       const hostSlots = p2.filter((s) => HOST_TYPES.includes(s.slotType));
       const lesson = rec?.lesson ?? null;
-      const recSec = rec ? slotDur(rec) : 0;
+      const recSecs = recs.map((s) => slotDur(s)).filter((x) => x > 0);
+      const recSec = recSecs.reduce((a, b) => a + b, 0);
       const hostSecs = hostSlots.map((s) => slotDur(s));
       hostsPlusRecorded = recSec + hostSecs.reduce((a, b) => a + b, 0);
       const sourceBits = [lesson?.sourceRef, fmtDate(lesson?.recordingDate)].filter(Boolean);
@@ -314,6 +321,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
         hostSlotIds: hostSlots.map((s) => s.id),
         hostTotal: dur(hostSecs.reduce((a, b) => a + b, 0)),
         recordedDur: dur(recSec),
+        recordedCount: recSecs.length,
         links: { video: lesson?.videoLink ?? lesson?.kmPageLink ?? null, transcript: lesson?.transcriptionLink ?? null },
         censorship: mark("censorship", 2),
       };

@@ -225,7 +225,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
             </td>
           )} />
           <Row label="קריאת מאמר" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.readingDur} />} />
-          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.recordedDur} />} />
+          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.recordedDur} note={c.part1.recordedCount > 1 ? `${c.part1.recordedCount} חלקים` : null} />} />
           <Row label="קישורים" cols={cols} cell={(c) => c.part1 && <td key={c.key} className={CELL}><Links links={c.part1.links} /></td>} />
           <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part1 && <CensorCell key={c.key} col={c} part={1} mark={c.part1.censorship} disabled={!canReview} onChange={setCensorship} />} />
           <Row label={<>בדיקה<div className="text-[11px] font-normal">סאונד, וידאו, סנכרון, מקורות</div></>} cols={cols}
@@ -243,7 +243,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
                 )}
               </td>
             )} />
-          <Row label="סדנת סיכום" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.workshopDur} />} />
+          <Row label="סדנת סיכום" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.workshopDur} note={c.part1.workshopCount > 1 ? `${c.part1.workshopCount} סדנאות` : null} />} />
 
           {/* part 2 */}
           <Row label="חלק 2" cols={cols} labelClass={PART} cell={(c) => c.part2 && <td key={c.key} className={PART}>{c.part2.title ?? "חלק 2"}</td>} />
@@ -254,7 +254,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
               <div className="mt-0.5 tabular-nums">{c.part2.hostTotal ?? <span className="text-slate-300">—</span>}</div>
             </td>
           )} />
-          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.recordedDur} />} />
+          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.recordedDur} note={c.part2.recordedCount > 1 ? `${c.part2.recordedCount} חלקים` : null} />} />
           <Row label="קישורים" cols={cols} cell={(c) => c.part2 && <td key={c.key} className={CELL}><Links links={c.part2.links} /></td>} />
           <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part2 && <CensorCell key={c.key} col={c} part={2} mark={c.part2.censorship} disabled={!canReview} onChange={setCensorship} />} />
 
@@ -309,8 +309,13 @@ function Row({ label, cols, cell, labelClass, rowSpanFor, last }: {
   );
 }
 
-function Cell({ v, small, "data-col": dataCol }: { v: string | null | undefined; small?: boolean; "data-col"?: string }) {
-  return <td data-col={dataCol} className={`${CELL} tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>{v ?? <span className="text-slate-300">—</span>}</td>;
+function Cell({ v, small, note, "data-col": dataCol }: { v: string | null | undefined; small?: boolean; note?: string | null; "data-col"?: string }) {
+  return (
+    <td data-col={dataCol} className={`${CELL} tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>
+      {v ?? <span className="text-slate-300">—</span>}
+      {v && note && <div className="text-[11px] font-normal text-slate-500">{note}</div>}
+    </td>
+  );
 }
 
 function CensorCell({ col, part, mark, disabled, onChange, "data-col": dataCol }: {
