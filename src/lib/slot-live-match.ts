@@ -100,7 +100,8 @@ export function pickLiveSlot(
   slots: LiveMatchSlot[],
   windows: SlotWindow[],
   targetSec: number,
-  toleranceSec: number = DEFAULT_TOLERANCE_SEC
+  toleranceSec: number = DEFAULT_TOLERANCE_SEC,
+  clipDurationSec?: number | null
 ): string | null {
   if (windows.length === 0) return null;
 
@@ -124,6 +125,15 @@ export function pickLiveSlot(
 
     const tol = Math.min(toleranceSec, dur / 4);
     if (normalizedTarget < startSec - tol || normalizedTarget >= endSec + tol) continue;
+
+    // The reported clip length must be plausible for this slot. A short clip (e.g. a
+    // 104s intro/teaser) that starts inside a long lesson's window is NOT that lesson —
+    // matching it by time alone saved a 105s "actual" on a 45-minute lesson, which ended
+    // its window early so the real lesson clip a moment later matched nothing (prod bug).
+    if (clipDurationSec && clipDurationSec > 0) {
+      const slack = Math.max(60, dur * 0.5);
+      if (Math.abs(clipDurationSec - dur) > slack) continue;
+    }
 
     if (dur < bestWidth) {
       bestWidth = dur;

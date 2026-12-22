@@ -90,7 +90,7 @@ async function saveActualBroadcastToSlot(
       },
     });
     const windows = computeSlotWindows(slots, day.broadcastStartTime ?? "03:00");
-    const bestId = pickLiveSlot(slots, windows, isoToIsraelSec(startAt));
+    const bestId = pickLiveSlot(slots, windows, isoToIsraelSec(startAt), undefined, durationSec);
     console.log("[playout] match", JSON.stringify({ startAt, dayId, bestId }));
     if (!bestId) return null;
     await prisma.$executeRaw`
