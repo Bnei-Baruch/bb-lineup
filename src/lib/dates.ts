@@ -44,6 +44,21 @@ export function isoToIsraelSec(iso: string): number {
   return h * 3600 + m * 60 + s;
 }
 
+/** ISO timestamp of a wall-clock time today in Israel ("HH:MM" or "HH:MM:SS"). Tries both Israeli
+ *  offsets, winter (+02:00) and summer (+03:00), and keeps the one that reads back as the same time. */
+export function israelTimeTodayToIso(time: string): string | null {
+  const m = time.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const [h, min, s] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  if (h > 23 || min > 59 || s > 59) return null;
+  const wanted = h * 3600 + min * 60 + s;
+  for (const offsetHours of [2, 3]) {
+    const iso = new Date(todayInIsrael().getTime() + (wanted - offsetHours * 3600) * 1000).toISOString();
+    if (isoToIsraelSec(iso) === wanted) return iso;
+  }
+  return null;
+}
+
 /** Today's date in Asia/Jerusalem, as a UTC-midnight Date (avoids off-by-one near midnight on UTC servers) */
 export function todayInIsrael(): Date {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).formatToParts(new Date());
