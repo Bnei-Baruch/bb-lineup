@@ -12,6 +12,8 @@ import {
   type ReviewColumn,
   type ReviewLinks,
   type ReviewMarkView,
+  type ReviewPartN,
+  type ReviewSegment,
   type WeekReview,
 } from "@/types/review";
 
@@ -110,28 +112,34 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
     const mark = await putMark(col, { kind: "content", action: "set", status: "rejected", note });
     if (mark !== undefined) patchColumn(col.key, (c) => ({ ...c, content: mark }));
   }
-  async function setCensorship(col: ReviewColumn, part: 1 | 2, status: string) {
+  async function setCensorship(col: ReviewColumn, part: number, status: string) {
     const mark = await putMark(col, { kind: "censorship", part, status: status || null });
     if (mark === undefined) return;
-    patchColumn(col.key, (c) => (part === 1 && c.part1 ? { ...c, part1: { ...c.part1, censorship: mark } } : part === 2 && c.part2 ? { ...c, part2: { ...c.part2, censorship: mark } } : c));
+    patchColumn(col.key, (c) => (part === 1 && c.part1
+      ? { ...c, part1: { ...c.part1, censorship: mark } }
+      : { ...c, otherParts: c.otherParts.map((p) => (p.part === part ? { ...p, censorship: mark } : p)) }));
   }
   async function setTechnical(col: ReviewColumn, checked: boolean, note?: string) {
     const mark = await putMark(col, { kind: "technical", part: 1, checked, note });
     if (mark !== undefined) patchColumn(col.key, (c) => (c.part1 ? { ...c, part1: { ...c.part1, technical: mark } } : c));
   }
-  async function saveHosts(col: ReviewColumn, names: string) {
+  async function saveHosts(col: ReviewColumn, part: number, names: string) {
     setError(null);
     const res = await fetch("/api/review/hosts", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dayId: col.dayId, names }),
+      body: JSON.stringify({ dayId: col.dayId, part, names }),
     });
     if (!res.ok) setError((await res.json().catch(() => null))?.error ?? "שמירת השמות נכשלה");
-    else patchColumn(col.key, (c) => (c.part2 ? { ...c, part2: { ...c.part2, hostNames: names.trim() } } : c));
+    else patchColumn(col.key, (c) => ({ ...c, otherParts: c.otherParts.map((p) => (p.part === part ? { ...p, hostNames: names.trim() } : p)) }));
   }
 
   const cols = week.columns;
-  const bodyRows = 17;
+  // part 2 always has its rows; higher parts appear when any day of the week has them
+  const partNumbers = Array.from(new Set([2, ...cols.flatMap((c) => c.otherParts.map((p) => p.part))])).sort((a, b) => a - b);
+  const hasHosts = (n: number) => n === 2 || cols.some((c) => c.otherParts.some((p) => p.part === n && p.hostSlotIds.length > 0));
+  // approval + 9 rows of part 1 + 6 per later part (5 without hosts) + the two summary rows
+  const bodyRows = 1 + 9 + partNumbers.reduce((a, n) => a + (hasHosts(n) ? 6 : 5), 0) + 2;
   const prev = weekStartParam(addDays(parseWeekParam(week.weekStart), -7));
   const next = weekStartParam(addDays(parseWeekParam(week.weekStart), 7));
 
@@ -225,7 +233,7 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
             </td>
           )} />
           <Row label="קריאת מאמר" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.readingDur} />} />
-          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.recordedDur} note={c.part1.recordedCount > 1 ? `${c.part1.recordedCount} חלקים` : null} />} />
+          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.recordedDur} note={c.part1.recordedCount > 1 ? `${c.part1.recordedCount} חלקים` : null} segments={c.part1.segments} />} />
           <Row label="קישורים" cols={cols} cell={(c) => c.part1 && <td key={c.key} className={CELL}><Links links={c.part1.links} /></td>} />
           <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part1 && <CensorCell key={c.key} col={c} part={1} mark={c.part1.censorship} disabled={!canReview} onChange={setCensorship} />} />
           <Row label={<>בדיקה<div className="text-[11px] font-normal">סאונד, וידאו, סנכרון, מקורות</div></>} cols={cols}
@@ -245,21 +253,33 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
             )} />
           <Row label="סדנת סיכום" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.workshopDur} note={c.part1.workshopCount > 1 ? `${c.part1.workshopCount} סדנאות` : null} />} />
 
-          {/* part 2 */}
-          <Row label="חלק 2" cols={cols} labelClass={PART} cell={(c) => c.part2 && <td key={c.key} className={PART}>{c.part2.title ?? "חלק 2"}</td>} />
-          <Row label="מקור" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.source} small />} />
-          <Row label="מנחים" cols={cols} cell={(c) => c.part2 && (
-            <td key={c.key} className={CELL}>
-              <HostInput key={c.part2.hostNames} value={c.part2.hostNames} disabled={!canReview || c.part2.hostSlotIds.length === 0} onSave={(v) => saveHosts(c, v)} />
-              <div className="mt-0.5 tabular-nums">{c.part2.hostTotal ?? <span className="text-slate-300">—</span>}</div>
-            </td>
-          )} />
-          <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part2 && <Cell key={c.key} v={c.part2.recordedDur} note={c.part2.recordedCount > 1 ? `${c.part2.recordedCount} חלקים` : null} />} />
-          <Row label="קישורים" cols={cols} cell={(c) => c.part2 && <td key={c.key} className={CELL}><Links links={c.part2.links} /></td>} />
-          <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part2 && <CensorCell key={c.key} col={c} part={2} mark={c.part2.censorship} disabled={!canReview} onChange={setCensorship} />} />
+          {/* parts 2 and up */}
+          {partNumbers.map((n) => {
+            const of = (c: ReviewColumn): ReviewPartN | undefined => c.otherParts.find((p) => p.part === n);
+            return (
+              <Fragment key={n}>
+                <Row label={`חלק ${n}`} cols={cols} labelClass={PART} cell={(c) => { const p = of(c); return p && <td key={c.key} className={PART}>{p.title ?? `חלק ${n}`}</td>; }} />
+                <Row label="מקור" cols={cols} cell={(c) => { const p = of(c); return p && <Cell key={c.key} v={p.source} small />; }} />
+                {hasHosts(n) && (
+                  <Row label="מנחים" cols={cols} cell={(c) => {
+                    const p = of(c);
+                    return p && (n === 2 || p.hostSlotIds.length > 0) && (
+                      <td key={c.key} className={CELL}>
+                        <HostInput key={p.hostNames} value={p.hostNames} disabled={!canReview || p.hostSlotIds.length === 0} onSave={(v) => saveHosts(c, n, v)} />
+                        <div className="mt-0.5 tabular-nums">{p.hostTotal ?? <span className="text-slate-300">—</span>}</div>
+                      </td>
+                    );
+                  }} />
+                )}
+                <Row label="שיעור מוקלט" cols={cols} cell={(c) => { const p = of(c); return p && <Cell key={c.key} v={p.recordedDur} note={p.recordedCount > 1 ? `${p.recordedCount} חלקים` : null} segments={p.segments} />; }} />
+                <Row label="קישורים" cols={cols} cell={(c) => { const p = of(c); return p && <td key={c.key} className={CELL}><Links links={p.links} /></td>; }} />
+                <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => { const p = of(c); return p && <CensorCell key={c.key} col={c} part={n} mark={p.censorship} disabled={!canReview} onChange={setCensorship} />; }} />
+                {n === 2 && <Row label="סה״כ מנחים + מוקלט" cols={cols} cell={(c) => c.prepared && <Cell key={c.key} v={c.hostsPlusRecordedDur} />} />}
+              </Fragment>
+            );
+          })}
 
           {/* summary */}
-          <Row label="סה״כ מנחים + מוקלט" cols={cols} cell={(c) => c.prepared && <Cell key={c.key} v={c.hostsPlusRecordedDur} />} />
           <Row label="שעת סיום" cols={cols} last cell={(c) => c.prepared && (
             <td key={c.key} className={`${CELL} rounded-b-lg`}>
               <div className="font-semibold tabular-nums">{c.endTime}</div>
@@ -309,18 +329,24 @@ function Row({ label, cols, cell, labelClass, rowSpanFor, last }: {
   );
 }
 
-function Cell({ v, small, note, "data-col": dataCol }: { v: string | null | undefined; small?: boolean; note?: string | null; "data-col"?: string }) {
+function Cell({ v, small, note, segments, "data-col": dataCol }: { v: string | null | undefined; small?: boolean; note?: string | null; segments?: ReviewSegment[]; "data-col"?: string }) {
   return (
-    <td data-col={dataCol} className={`${CELL} tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>
+    <td data-col={dataCol} className={`${CELL} whitespace-pre-line tabular-nums ${small ? "text-xs" : "text-sm font-semibold"}`}>
       {v ?? <span className="text-slate-300">—</span>}
       {v && note && <div className="text-[11px] font-normal text-slate-500">{note}</div>}
+      {segments?.map((s, i) => (
+        <div key={i} className="mt-0.5 text-[11px] font-semibold leading-tight text-indigo-700">
+          {s.label && <div>{s.label}</div>}
+          {s.range && <div dir="ltr">{s.range}</div>}
+        </div>
+      ))}
     </td>
   );
 }
 
 function CensorCell({ col, part, mark, disabled, onChange, "data-col": dataCol }: {
-  col: ReviewColumn; part: 1 | 2; mark: ReviewMarkView | null; disabled: boolean; "data-col"?: string;
-  onChange: (c: ReviewColumn, part: 1 | 2, status: string) => void;
+  col: ReviewColumn; part: number; mark: ReviewMarkView | null; disabled: boolean; "data-col"?: string;
+  onChange: (c: ReviewColumn, part: number, status: string) => void;
 }) {
   const tone = mark?.status === "approved" ? "bg-green-300" : mark?.status === "progress" ? "bg-orange-300" : mark?.status === "edited" ? "bg-violet-300" : "";
   return (

@@ -3,12 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
 import { fetchTemplates, templateLabel } from "@/lib/kli-client";
-import { addSecondsToTime } from "@/lib/timecodes";
+import { addSecondsToTime, timecodeToSeconds } from "@/lib/timecodes";
 import { timeToSeconds } from "@/lib/day-budget";
 import { formatDurationSec } from "@/lib/time";
 import { DAY_NAMES, dayDate, parseWeekParam, toWeekStart } from "@/lib/dates";
 import type { Prisma } from "@prisma/client";
-import type { SlotWithLesson } from "@/types";
+import { isMainSlot, LESSON_SLOT_TYPES, type SlotWithLesson } from "@/types";
 import {
   CENSORSHIP_STATUSES,
   CONTENT_STATUSES,
@@ -17,13 +17,20 @@ import {
   type ReviewKind,
   type ReviewMarkView,
   type ReviewPart1,
-  type ReviewPart2,
+  type ReviewPartN,
+  type ReviewSegment,
   type WeekReview,
 } from "@/types/review";
 
 const DEFAULT_START = "02:40";
 const DEFAULT_END = "05:20";
 const HOST_TYPES = ["study_between_friends", "building_spiritual_society"];
+/** Slot types that play a recording. */
+const RECORDED_TYPES: string[] = LESSON_SLOT_TYPES;
+/** Opening/closing/music filler: a part 3+ holding nothing else was not really added. */
+const FILLER_TYPES = ["part_header", "narrator_announcement", "narrator_read", "lesson_preparation", "transition", "acapella", "song", "slide_melodies", "closing"];
+/** A recording cut shorter than this at its end still counts as the whole lesson. */
+const FULL_TOLERANCE_SEC = 60;
 /** Slot types that make up a part's lesson content; narrator/transition/song slots never count as a lesson change. */
 const CONTENT_TYPES = ["article_reading", "recorded_lesson", ...HOST_TYPES];
 
@@ -60,6 +67,33 @@ function dur(sec: number | null | undefined): string | null {
 function slotDur(slot: DaySlot): number {
   if (slot.parentSlotId) return 0;
   return slotEffectiveDuration(slot as unknown as SlotWithLesson);
+}
+
+/** Which part of the recording a slot plays — null when it plays the whole lesson. */
+function usedSegment(slot: DaySlot): ReviewSegment | null {
+  const sources = [slot, slot.lessonPart, slot.lesson];
+  const pair = sources.find((x) => x?.startTimecode && x?.endTimecode);
+  const inTC = pair ? pair.startTimecode : sources.find((x) => x?.startTimecode)?.startTimecode;
+  const outTC = pair ? pair.endTimecode : sources.find((x) => x?.endTimecode)?.endTimecode;
+  const from = inTC ? timecodeToSeconds(inTC) : 0;
+  const to = outTC ? timecodeToSeconds(outTC) : null;
+  const full = slot.lesson?.videoDurationSec ?? null;
+
+  // Part number: the library split (LessonPart), or a "… חלק N" suffix on the lesson / slot name.
+  const suffix = (s: string | null | undefined) => s?.match(/חלק\s*(\d+)\s*$/)?.[1];
+  const number = slot.lessonPart?.partNumber ?? suffix(slot.lesson?.sourceRef) ?? suffix(slot.label);
+
+  const cut = from > 0 || (to !== null && (full === null || to < full - FULL_TOLERANCE_SEC));
+  if (!number && !cut) return null;
+  const end = to ?? full;
+  return {
+    label: number ? `חלק ${number}` : null,
+    range: (inTC || outTC) && end ? `${formatDurationSec(from)}–${formatDurationSec(end)}` : null,
+  };
+}
+
+function usedSegments(slots: DaySlot[]): ReviewSegment[] {
+  return slots.map(usedSegment).filter((x): x is ReviewSegment => x !== null);
 }
 
 // ─── Snapshot / change detection ─────────────────────────────────────────────
@@ -245,7 +279,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       prepared: false,
       content: null,
       part1: null,
-      part2: null,
+      otherParts: [],
       hostsPlusRecordedDur: null,
       endTime: null,
       overSec: null,
@@ -267,7 +301,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
     const p1 = parts.get(1);
     if (p1) {
       const art = p1.find((s) => s.slotType === "article_reading");
-      const rec = p1.find((s) => s.slotType === "recorded_lesson");
+      const rec = p1.find((s) => RECORDED_TYPES.includes(s.slotType));
       const lesson = rec?.lesson ?? art?.lesson ?? null;
       const artSrcId = srcIdOf(art?.studyMaterialLink);
       const page = (artSrcId ? articlePageById.get(artSrcId) : null) ?? (artSrcId ? null : art?.studyMaterialSource?.bookPage ?? art?.lesson?.articleSource?.bookPage) ?? null;
@@ -277,7 +311,8 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
         ? [rec?.lesson, art?.lesson].find((l) => l && (l.articleSourceLink === artLink || l.kmPageLink === artLink)) ?? null
         : art?.lesson ?? rec?.lesson ?? null;
       // every recorded segment and every timed workshop of the part (a lesson can be split in two, each followed by a workshop)
-      const recSecs1 = p1.filter((s) => s.slotType === "recorded_lesson").map((s) => slotDur(s)).filter((x) => x > 0);
+      const recs1 = p1.filter((s) => RECORDED_TYPES.includes(s.slotType));
+      const recSecs1 = recs1.map((s) => slotDur(s)).filter((x) => x > 0);
       const workshopSecs = p1.filter((s) => s.slotType === "workshop" && (s.durationSec ?? 0) > 0).map((s) => s.durationSec as number);
       const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
       part1 = {
@@ -288,6 +323,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
         readingDur: dur(art ? slotDur(art) : null),
         recordedDur: dur(sum(recSecs1)),
         recordedCount: recSecs1.length,
+        segments: usedSegments(recs1),
         workshopDur: dur(sum(workshopSecs)),
         workshopCount: workshopSecs.length,
         links: {
@@ -300,32 +336,38 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       };
     }
 
-    // Part 2: source + hosts + recorded lesson
-    let part2: ReviewPart2 | null = null;
+    // Parts 2 and up: source + hosts + recorded lesson
     let hostsPlusRecorded: number | null = null;
-    const p2 = parts.get(2);
-    if (p2) {
-      const recs = p2.filter((s) => s.slotType === "recorded_lesson");
-      const rec = recs[0];
-      const hostSlots = p2.filter((s) => HOST_TYPES.includes(s.slotType));
-      const lesson = rec?.lesson ?? null;
-      const recSecs = recs.map((s) => slotDur(s)).filter((x) => x > 0);
-      const recSec = recSecs.reduce((a, b) => a + b, 0);
-      const hostSecs = hostSlots.map((s) => slotDur(s));
-      hostsPlusRecorded = recSec + hostSecs.reduce((a, b) => a + b, 0);
-      const sourceBits = [lesson?.sourceRef, fmtDate(lesson?.recordingDate)].filter(Boolean);
-      part2 = {
-        title: partTitleOf(p2),
-        source: sourceBits.length ? sourceBits.join(" · ") : null,
-        hostNames: hostSlots.find((s) => s.groupLeader)?.groupLeader ?? "",
-        hostSlotIds: hostSlots.map((s) => s.id),
-        hostTotal: dur(hostSecs.reduce((a, b) => a + b, 0)),
-        recordedDur: dur(recSec),
-        recordedCount: recSecs.length,
-        links: { video: lesson?.videoLink ?? lesson?.kmPageLink ?? null, transcript: lesson?.transcriptionLink ?? null },
-        censorship: mark("censorship", 2),
-      };
-    }
+    const otherParts: ReviewPartN[] = Array.from(parts.keys())
+      .filter((n) => n === 2 || (n > 2 && parts.get(n)!.some((s) => s.lessonId || !FILLER_TYPES.includes(s.slotType))))
+      .sort((x, y) => x - y)
+      .map((n) => {
+        const list = parts.get(n)!;
+        const recs = list.filter((s) => RECORDED_TYPES.includes(s.slotType));
+        const hostSlots = list.filter((s) => HOST_TYPES.includes(s.slotType));
+        const lesson = recs[0]?.lesson ?? null;
+        const recSecs = recs.map((s) => slotDur(s)).filter((x) => x > 0);
+        const recSec = recSecs.reduce((a, b) => a + b, 0);
+        const hostSecs = hostSlots.map((s) => slotDur(s));
+        const hostSec = hostSecs.reduce((a, b) => a + b, 0);
+        if (n === 2) hostsPlusRecorded = recSec + hostSec;
+        // every recording's source; a part without any recording is described by its content slots' names
+        const sources = recs.map((s) => [s.lesson?.sourceRef ?? s.label, fmtDate(s.lesson?.recordingDate)].filter(Boolean).join(" · "));
+        const named = sources.some(Boolean) ? sources : list.filter((s) => isMainSlot(s.slotType)).map((s) => s.label);
+        return {
+          part: n,
+          title: partTitleOf(list),
+          source: Array.from(new Set(named.filter(Boolean))).join("\n") || null,
+          hostNames: hostSlots.find((s) => s.groupLeader)?.groupLeader ?? "",
+          hostSlotIds: hostSlots.map((s) => s.id),
+          hostTotal: dur(hostSec),
+          recordedDur: dur(recSec),
+          recordedCount: recSecs.length,
+          segments: usedSegments(recs),
+          links: { video: lesson?.videoLink ?? lesson?.kmPageLink ?? recs[0]?.recordedLessonLink ?? null, transcript: lesson?.transcriptionLink ?? null },
+          censorship: mark("censorship", n),
+        };
+      });
 
     // End time vs target (same arithmetic as DayTimeSummary)
     const startTime = day.broadcastStartTime ?? DEFAULT_START;
@@ -342,8 +384,8 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       prepared: true,
       content: mark("content"),
       part1,
-      part2,
-      hostsPlusRecordedDur: part2 ? dur(hostsPlusRecorded) : null,
+      otherParts,
+      hostsPlusRecordedDur: dur(hostsPlusRecorded),
       endTime: addSecondsToTime(startTime, pre + total),
       overSec: total - (window - pre),
       changes: changes
@@ -388,7 +430,7 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
   const { dayId, kind, markedBy } = input;
   if (!dayId || !markedBy.trim()) throw new ReviewInputError("dayId and markedBy required");
   const part = kind === "content" ? 0 : (input.part ?? 1);
-  if (kind === "censorship" && part !== 1 && part !== 2) throw new ReviewInputError("censorship part must be 1 or 2");
+  if (kind === "censorship" && !(Number.isInteger(part) && part >= 1)) throw new ReviewInputError("bad censorship part");
   if (kind === "technical" && part !== 1) throw new ReviewInputError("technical check exists for part 1 only");
   if (!["content", "censorship", "technical"].includes(kind)) throw new ReviewInputError("bad kind");
 
@@ -437,12 +479,12 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
   return markView(row);
 }
 
-/** Saves the hosts' names on the part-2 host slots themselves, so the lineup shows them too. */
-export async function writeHostNames(dayId: string, names: string): Promise<number> {
+/** Saves the hosts' names on that part's host slots themselves, so the lineup shows them too. */
+export async function writeHostNames(dayId: string, names: string, part = 2): Promise<number> {
   const slots = await loadDaySlots(dayId);
-  const p2 = partitionSlots(slots).get(2) ?? [];
-  const hosts = p2.filter((s) => HOST_TYPES.includes(s.slotType));
-  if (hosts.length === 0) throw new ReviewInputError("no host slot in part 2");
+  const list = partitionSlots(slots).get(part) ?? [];
+  const hosts = list.filter((s) => HOST_TYPES.includes(s.slotType));
+  if (hosts.length === 0) throw new ReviewInputError(`no host slot in part ${part}`);
   const value = names.trim() || null;
   await prisma.lineupSlot.updateMany({ where: { id: { in: hosts.map((h) => h.id) } }, data: { groupLeader: value } });
   return hosts.length;
