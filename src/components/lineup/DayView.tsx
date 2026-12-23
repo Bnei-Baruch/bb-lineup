@@ -4,7 +4,7 @@ import React, { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { DayWithSlots, SlotWithLesson, SlotType, LESSON_SLOT_TYPES } from "@/types";
 import { addSecondsToTime, timecodeDuration } from "@/lib/timecodes";
-import { isoToIsraelSec } from "@/lib/dates";
+import { isoToIsraelSec, israelTimeTodayToIso } from "@/lib/dates";
 import { formatDurationSec } from "@/lib/time";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
 import { computeSlotWindows, pickLiveSlot, LiveMatchSlot } from "@/lib/slot-live-match";
@@ -257,8 +257,8 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
 
   function confirmManual(slot: SlotWithLesson) {
     if (!manualTime) return;
-    const today = new Intl.DateTimeFormat("sv", { timeZone: "Asia/Jerusalem" }).format(new Date()); // YYYY-MM-DD
-    const iso = new Date(`${today}T${manualTime}+03:00`).toISOString();
+    const iso = israelTimeTodayToIso(manualTime);
+    if (!iso) return; // not a valid HH:MM[:SS] — keep the editor open
     const parsedDur = manualDuration ? timeToSec(manualDuration) : 0;
 
     // Update UI immediately — no waiting for the network

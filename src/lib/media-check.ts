@@ -62,7 +62,7 @@ export interface CheckSlot {
 
 // ─── Outputs ─────────────────────────────────────────────────────────────────
 
-export type PlaydeckState = "found" | "missing" | "duration_mismatch" | "marks_mismatch" | "file_problem" | "ambiguous";
+export type PlaydeckState = "found" | "missing" | "date_mismatch" | "duration_mismatch" | "marks_mismatch" | "file_problem" | "ambiguous";
 export type ShidurState = "found" | "not_found" | "unavailable";
 export type SlotCheckState =
   | "ok"
@@ -71,6 +71,7 @@ export type SlotCheckState =
   | "marks_mismatch"  // length fits but PlayDeck's in/out marks differ from the lineup's cut
   | "file_problem"
   | "ambiguous"
+  | "date_mismatch"   // lesson: a file fits, but the date in its name looks mistyped (warn)
   | "name_mismatch"   // song: number matches but the name does not (warn)
   | "no_media_code"   // song without a media code — cannot be verified (warn)
   | "unknown";        // no source available to check against
@@ -188,10 +189,49 @@ function marksMatch(clip: PdClip, cut: { inSec: number; outSec: number }): boole
   return Math.abs(clip.cutIn - cut.inSec) <= MARK_TOLERANCE_SEC && Math.abs(clip.cutOut - cut.outSec) <= MARK_TOLERANCE_SEC;
 }
 
+/** Dates written in a clip's name or file name, e.g. "SIHOT_2026-06-19_…" → ["2026-06-19"]. */
+function clipDates(c: PdClip): string[] {
+  return Array.from(new Set(`${c.name} ${c.fileName}`.match(/\d{4}-\d{2}-\d{2}/g) ?? []));
+}
+
+/** Same day of the month, but either the month or the year differs: 2026-06-19 vs 2026-12-19.
+ *  A different DAY is deliberately not accepted: consecutive lessons of a series are days apart and
+ *  about the same length, so that would point at the wrong lesson's file. */
+function looksLikeDateTypo(a: string, b: string): boolean {
+  const [ya, ma, da] = a.split("-");
+  const [yb, mb, db] = b.split("-");
+  return da === db && (ya !== yb) !== (ma !== mb);
+}
+
+/** No file carries the lesson's date. Look for the one playable clip whose date is a likely typo of
+ *  it and whose length and marks fit. Reported as a warning, never as ok: someone has to confirm. */
+function findMistypedDate(
+  slot: CheckSlot,
+  date: string,
+  expectedSec: number,
+  clips: PdClip[],
+  dayDates: Set<string>,
+): PdClip | null {
+  if (expectedSec <= 0) return null; // the length is the only other evidence
+  const cut = expectedCut(slot);
+  const hits = clips.filter((c) => {
+    const dates = clipDates(c);
+    return (
+      dates.some((d) => looksLikeDateTypo(d, date)) &&
+      !dates.some((d) => dayDates.has(d)) && // that file belongs to another lesson of the day
+      c.canPlay && c.fileSize !== 0 &&
+      c.durationSec != null && Math.abs(c.durationSec - expectedSec) <= durationTolerance(expectedSec) &&
+      (!cut || marksMatch(c, cut))
+    );
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
 function checkLessonInPlaydeck(
   slot: CheckSlot,
   expectedSec: number,
   clips: PdClip[],
+  dayDates: Set<string>,
 ): SlotCheck["playdeck"] {
   const date = dateOf(slot.lesson?.recordingDate);
   const code = slot.mediaCode ? norm(slot.mediaCode) : "";
@@ -199,7 +239,10 @@ function checkLessonInPlaydeck(
     const hay = norm(`${c.name} ${c.fileName}`);
     return (date != null && `${c.name} ${c.fileName}`.includes(date)) || (code.length >= 3 && hay.includes(code));
   });
-  if (candidates.length === 0) return { state: "missing" };
+  if (candidates.length === 0) {
+    const typo = date ? findMistypedDate(slot, date, expectedSec, clips, dayDates) : null;
+    return typo ? { state: "date_mismatch", clip: typo, clipSec: typo.durationSec } : { state: "missing" };
+  }
 
   const inTolerance =
     expectedSec > 0
@@ -324,6 +367,7 @@ export function checkDayMedia(
   const results: SlotCheck[] = [];
   const matchedClips = new Set<PdClip>();
   const lessonBlocks = new Set<string>();
+  const dayDates = new Set(slots.map((s) => dateOf(s.lesson?.recordingDate)).filter((d): d is string => d != null));
 
   for (const slot of slots) {
     const kind = isCheckedSlotType(slot.slotType);
@@ -338,9 +382,9 @@ export function checkDayMedia(
 
     if (!slot.lesson) continue; // no lesson scheduled yet — nothing to verify
     const expectedSec = slotEffectiveDuration(slot as unknown as SlotWithLesson);
-    const playdeck = clips ? checkLessonInPlaydeck(slot, expectedSec, clips) : { state: "unavailable" as const };
+    const playdeck = clips ? checkLessonInPlaydeck(slot, expectedSec, clips, dayDates) : { state: "unavailable" as const };
     const shidurRes = checkLessonInShidur(slot, expectedSec, shidur);
-    if (playdeck.clip && playdeck.state === "found") {
+    if (playdeck.clip && (playdeck.state === "found" || playdeck.state === "date_mismatch")) {
       matchedClips.add(playdeck.clip);
       lessonBlocks.add(`${playdeck.clip.channel}/${playdeck.clip.blockId}`);
     }
@@ -356,6 +400,9 @@ export function checkDayMedia(
       // Only say where it WAS found: with "ready if either source has it", a note about the other
       // source being empty next to a green ✓ just reads as a contradiction.
       detail = where.join(" · ");
+    } else if (playdeck.state === "date_mismatch" && playdeck.clip) {
+      state = "date_mismatch";
+      detail = `נמצא קובץ באורך מתאים, אך התאריך בשם שונה: בלינאפ ${dateOf(slot.lesson.recordingDate)}, ב-PlayDeck "${playdeck.clip.name}"`;
     } else if (!avail.playdeck && !avail.shidur) {
       state = "unknown";
       detail = "אין חיבור ל-PlayDeck ולפלייליסטים";
@@ -406,6 +453,6 @@ export function summarize(results: SlotCheck[], avail: SourceAvailability): Over
   const problem = new Set<SlotCheckState>(["missing", "duration_mismatch", "marks_mismatch", "file_problem", "ambiguous"]);
   if (results.some((r) => problem.has(r.state))) return "problem";
   if (results.some((r) => r.state === "unknown")) return "unknown";
-  if (results.some((r) => r.state === "name_mismatch" || r.state === "no_media_code")) return "warn";
+  if (results.some((r) => r.state === "date_mismatch" || r.state === "name_mismatch" || r.state === "no_media_code")) return "warn";
   return "ok";
 }
