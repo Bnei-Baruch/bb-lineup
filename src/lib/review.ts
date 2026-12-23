@@ -96,6 +96,11 @@ function usedSegments(slots: DaySlot[]): ReviewSegment[] {
   return slots.map(usedSegment).filter((x): x is ReviewSegment => x !== null);
 }
 
+/** The lesson's page on KabbalaMedia; `videoLink` is often the video file itself (it downloads), so it is last. */
+function videoPage(slot: DaySlot | undefined, lesson: DaySlot["lesson"]): string | null {
+  return slot?.recordedLessonLink || lesson?.kmPageLink || lesson?.videoLink || null;
+}
+
 // ─── Snapshot / change detection ─────────────────────────────────────────────
 
 interface PartSnapshot {
@@ -328,7 +333,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
         workshopCount: workshopSecs.length,
         links: {
           article: art?.studyMaterialLink ?? art?.lesson?.articleSourceLink ?? null,
-          video: lesson?.videoLink ?? lesson?.kmPageLink ?? null,
+          video: videoPage(rec ?? art, lesson),
           transcript: lesson?.transcriptionLink ?? null,
         },
         censorship: mark("censorship", 1),
@@ -364,7 +369,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
           recordedDur: dur(recSec),
           recordedCount: recSecs.length,
           segments: usedSegments(recs),
-          links: { video: lesson?.videoLink ?? lesson?.kmPageLink ?? recs[0]?.recordedLessonLink ?? null, transcript: lesson?.transcriptionLink ?? null },
+          links: { video: videoPage(recs[0], lesson), transcript: lesson?.transcriptionLink ?? null },
           censorship: mark("censorship", n),
         };
       });
