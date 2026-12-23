@@ -43,6 +43,12 @@ export interface ReviewLinks {
   transcript?: string | null;
 }
 
+/** A recording of which only a part is played. */
+export interface ReviewSegment {
+  label: string | null; // "חלק 1", when the split has a number
+  range: string | null; // "00:00:00–00:22:41"
+}
+
 export interface ReviewPart1 {
   title: string | null;
   articleName: string | null;
@@ -51,6 +57,7 @@ export interface ReviewPart1 {
   readingDur: string | null; // HH:MM:SS
   recordedDur: string | null; // total of all recorded segments
   recordedCount: number;
+  segments: ReviewSegment[];
   workshopDur: string | null; // total of all timed workshops
   workshopCount: number;
   links: ReviewLinks;
@@ -58,14 +65,16 @@ export interface ReviewPart1 {
   technical: ReviewMarkView | null;
 }
 
-export interface ReviewPart2 {
+export interface ReviewPartN {
+  part: number; // 2, 3, ...
   title: string | null;
-  source: string | null; // source / lesson / date
+  source: string | null; // source / lesson / date, one line per recording
   hostNames: string;
   hostSlotIds: string[];
   hostTotal: string | null; // HH:MM:SS, all host blocks (before and after the recording) summed
   recordedDur: string | null; // total of all recorded segments
   recordedCount: number;
+  segments: ReviewSegment[];
   links: ReviewLinks;
   censorship: ReviewMarkView | null;
 }
@@ -80,8 +89,8 @@ export interface ReviewColumn {
   prepared: boolean; // has any slots
   content: ReviewMarkView | null;
   part1: ReviewPart1 | null;
-  part2: ReviewPart2 | null;
-  hostsPlusRecordedDur: string | null;
+  otherParts: ReviewPartN[]; // parts 2 and up, in order
+  hostsPlusRecordedDur: string | null; // part 2
   endTime: string | null; // HH:MM:SS
   /** seconds relative to the target end time: >0 means over the target (חריגה), <0 means missing (חסר) */
   overSec: number | null;
