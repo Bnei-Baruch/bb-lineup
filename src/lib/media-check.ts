@@ -319,6 +319,22 @@ function clipNumber(c: PdClip): number | null {
   return m ? parseInt(m[1], 10) : null;
 }
 
+/** Share of the lineup's song name that may be misspelled in PlayDeck (the number already matches). */
+const SONG_NAME_SLACK = 0.3;
+
+/** Fewest letter edits that turn `needle` into some stretch of `hay` (extra words around it are free). */
+function substringDistance(needle: string, hay: string): number {
+  let row = new Array<number>(hay.length + 1).fill(0);
+  for (let i = 1; i <= needle.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= hay.length; j++) {
+      next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (needle[i - 1] === hay[j - 1] ? 0 : 1)));
+    }
+    row = next;
+  }
+  return Math.min(...row);
+}
+
 function checkSong(slot: CheckSlot, clips: PdClip[] | null): SlotCheck {
   const base = { slotId: slot.id, kind: "song" as const, shidur: { state: "unavailable" as ShidurState } };
   const mc = slot.mediaCode?.trim();
@@ -336,7 +352,14 @@ function checkSong(slot: CheckSlot, clips: PdClip[] | null): SlotCheck {
   if (byNumber.length === 0) {
     return { ...base, state: "missing", detail: `השיר ${mc} לא נמצא ב-PlayDeck`, playdeck: { state: "missing" } };
   }
-  const nameOk = (c: PdClip) => parsed.rest === "" || norm(c.name.replace(/^\d+/, "")).includes(parsed.rest) || parsed.rest.includes(norm(c.name.replace(/^\d+/, "").replace(/\.[a-z0-9]+$/i, "")));
+  const nameOk = (c: PdClip) => {
+    const name = norm(c.name.replace(/^\d+/, "").replace(/\.[a-z0-9]+$/i, ""));
+    return (
+      parsed.rest === "" ||
+      parsed.rest.includes(name) ||
+      substringDistance(parsed.rest, name) <= Math.floor(parsed.rest.length * SONG_NAME_SLACK)
+    );
+  };
   const exact = byNumber.find(nameOk);
   if (exact) {
     if (!exact.canPlay || exact.fileSize === 0) {
