@@ -55,6 +55,9 @@ export interface ReviewPart1 {
   articlePage: string | null;
   articleDate: string | null; // DD.MM.YYYY
   readingDur: string | null; // HH:MM:SS
+  hostNames: string;
+  hostSlotIds: string[]; // empty when the part has no host block (most days)
+  hostTotal: string | null; // HH:MM:SS, all host blocks of the part summed
   recordedDur: string | null; // total of all recorded segments
   recordedCount: number;
   segments: ReviewSegment[];

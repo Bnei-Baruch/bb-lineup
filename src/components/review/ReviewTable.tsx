@@ -131,15 +131,19 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
       body: JSON.stringify({ dayId: col.dayId, part, names }),
     });
     if (!res.ok) setError((await res.json().catch(() => null))?.error ?? "שמירת השמות נכשלה");
-    else patchColumn(col.key, (c) => ({ ...c, otherParts: c.otherParts.map((p) => (p.part === part ? { ...p, hostNames: names.trim() } : p)) }));
+    else patchColumn(col.key, (c) => (part === 1 && c.part1
+      ? { ...c, part1: { ...c.part1, hostNames: names.trim() } }
+      : { ...c, otherParts: c.otherParts.map((p) => (p.part === part ? { ...p, hostNames: names.trim() } : p)) }));
   }
 
   const cols = week.columns;
   // part 2 always has its rows; higher parts appear when any day of the week has them
   const partNumbers = Array.from(new Set([2, ...cols.flatMap((c) => c.otherParts.map((p) => p.part))])).sort((a, b) => a - b);
   const hasHosts = (n: number) => n === 2 || cols.some((c) => c.otherParts.some((p) => p.part === n && p.hostSlotIds.length > 0));
-  // approval + 9 rows of part 1 + 6 per later part (5 without hosts) + the two summary rows
-  const bodyRows = 1 + 9 + partNumbers.reduce((a, n) => a + (hasHosts(n) ? 6 : 5), 0) + 2;
+  // part 1 gets a hosts row only in a week where some session has hosts in its first part (e.g. Saturday afternoon)
+  const hasPart1Hosts = cols.some((c) => (c.part1?.hostSlotIds.length ?? 0) > 0);
+  // approval + 9 rows of part 1 (10 with hosts) + 6 per later part (5 without hosts) + the two summary rows
+  const bodyRows = 1 + 9 + (hasPart1Hosts ? 1 : 0) + partNumbers.reduce((a, n) => a + (hasHosts(n) ? 6 : 5), 0) + 2;
   const prev = weekStartParam(addDays(parseWeekParam(week.weekStart), -7));
   const next = weekStartParam(addDays(parseWeekParam(week.weekStart), 7));
 
@@ -234,6 +238,14 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
           )} />
           <Row label="קריאת מאמר" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.readingDur} />} />
           <Row label="שיעור מוקלט" cols={cols} cell={(c) => c.part1 && <Cell key={c.key} v={c.part1.recordedDur} note={c.part1.recordedCount > 1 ? `${c.part1.recordedCount} חלקים` : null} segments={c.part1.segments} />} />
+          {hasPart1Hosts && (
+            <Row label="מנחים" cols={cols} cell={(c) => c.part1 && c.part1.hostSlotIds.length > 0 && (
+              <td key={c.key} className={CELL}>
+                <HostInput key={c.part1.hostNames} value={c.part1.hostNames} disabled={!canReview} onSave={(v) => saveHosts(c, 1, v)} />
+                <div className="mt-0.5 tabular-nums">{c.part1.hostTotal ?? <span className="text-slate-300">—</span>}</div>
+              </td>
+            )} />
+          )}
           <Row label="קישורים" cols={cols} cell={(c) => c.part1 && <td key={c.key} className={CELL}><Links links={c.part1.links} /></td>} />
           <Row label="בדיקה ואישור - צנזורה" cols={cols} cell={(c) => c.part1 && <CensorCell key={c.key} col={c} part={1} mark={c.part1.censorship} disabled={!canReview} onChange={setCensorship} />} />
           <Row label={<>בדיקה<div className="text-[11px] font-normal">סאונד, וידאו, סנכרון, מקורות</div></>} cols={cols}
