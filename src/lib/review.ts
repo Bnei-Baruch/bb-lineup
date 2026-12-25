@@ -301,7 +301,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       return header?.partType ? templateLabel(templates, header.partType) : null;
     };
 
-    // Part 1: article + recorded lesson + summary workshop
+    // Part 1: article + recorded lesson + hosts (a one-part session, e.g. Saturday afternoon) + summary workshop
     let part1: ReviewPart1 | null = null;
     const p1 = parts.get(1);
     if (p1) {
@@ -318,6 +318,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       // every recorded segment and every timed workshop of the part (a lesson can be split in two, each followed by a workshop)
       const recs1 = p1.filter((s) => RECORDED_TYPES.includes(s.slotType));
       const recSecs1 = recs1.map((s) => slotDur(s)).filter((x) => x > 0);
+      const hosts1 = p1.filter((s) => HOST_TYPES.includes(s.slotType));
       const workshopSecs = p1.filter((s) => s.slotType === "workshop" && (s.durationSec ?? 0) > 0).map((s) => s.durationSec as number);
       const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
       part1 = {
@@ -326,6 +327,9 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
         articlePage: page ? `עמ' ${page}` : null,
         articleDate: fmtDate(dateLesson?.recordingDate),
         readingDur: dur(art ? slotDur(art) : null),
+        hostNames: hosts1.find((s) => s.groupLeader)?.groupLeader ?? "",
+        hostSlotIds: hosts1.map((s) => s.id),
+        hostTotal: dur(sum(hosts1.map((s) => slotDur(s)))),
         recordedDur: dur(sum(recSecs1)),
         recordedCount: recSecs1.length,
         segments: usedSegments(recs1),
