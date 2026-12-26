@@ -35,7 +35,13 @@ function stamp(m: ReviewMarkView | null): string | null {
 
 function Stamp({ m }: { m: ReviewMarkView | null }) {
   const s = stamp(m);
-  return s ? <div className="mt-0.5 text-[10px] leading-tight text-slate-500">{s}</div> : null;
+  if (!s) return null;
+  return (
+    <div className="mt-0.5 text-[10px] leading-tight text-slate-500">
+      {m?.inherited && <div className="font-semibold text-slate-700">נבדק בעבר</div>}
+      {s}
+    </div>
+  );
 }
 
 function Links({ links }: { links: ReviewLinks }) {

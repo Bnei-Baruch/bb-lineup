@@ -73,6 +73,8 @@ Central type definitions and constants shared between client and server:
 
 One-table week view for checking lessons. Three independent review kinds stored in `ReviewMark` (`src/lib/review.ts`): `content` (top row, approved/rejected, note only when rejected), `censorship` (every part: approved/progress/edited), `technical` (part 1: checked + note). Marking needs Keycloak realm role `lineup_reviewer` or `lineup_admin` (`useAuth().canReview`); the API can't verify roles (shared `x-api-token`), so this is UI-enforced. `syncDayReview(dayId)` diffs a day's lesson content against `DayFingerprint`, records `LineupChange` rows (orange labels), resets the content approval and deletes the censorship/technical marks of the changed part(s) (only lesson-bearing slots count as a change); it is called from the slot write routes and on every week load.
 
+Censorship and technical checks are also remembered per recording and checked time range (`RecordingCheck`, `src/lib/recording-check.ts`), so the same recording on another day shows as already checked; content approval stays per day.
+
 A replacement that resets approvals on a day that had marks (and has not aired yet) is mailed to the approvers (`src/lib/review-mail.ts`, queued in `ReviewMail`, timer started by `src/instrumentation.ts`). On only when `review-mail-to.txt` (app root, one bare address per line, git-ignored) has addresses and `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_FROM` are set.
 
 ### Frontend Component Layout
