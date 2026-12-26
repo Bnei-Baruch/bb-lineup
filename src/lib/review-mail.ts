@@ -20,20 +20,43 @@ const LEASE_MS = 10 * 60_000;
 const TICK_MS = 30_000;
 const SITE = "https://lineup.kab.info";
 
+const ADDRESS = /^[^\s<>(),;:"[\]\\@]+@[^\s<>(),;:"[\]\\@]+\.[^\s<>(),;:"[\]\\@]+$/;
+
+/** review-mail-to.txt, read on every send: one bare address per line; anything else is skipped and logged. */
+function recipients(): string[] {
+  let lines: string[];
+  try {
+    lines = readFileSync(path.join(process.cwd(), "review-mail-to.txt"), "utf8").split("\n");
+  } catch {
+    return []; // no file: mail off
+  }
+  const found = new Map<string, string>();
+  lines.forEach((raw, i) => {
+    const line = raw.replace(/#.*/, "").trim();
+    if (!line) return;
+    if (ADDRESS.test(line)) found.set(line.toLowerCase(), found.get(line.toLowerCase()) ?? line);
+    else console.warn(`[review-mail] review-mail-to.txt line ${i + 1} skipped: not a bare email address`);
+  });
+  return Array.from(found.values());
+}
+
+/** A lesson or article of a part; ReviewMail.previous / current hold these as JSON. */
+export interface MailItem {
+  kind: "lesson" | "article";
+  id: string; // "" when only an old snapshot's label is known
+  name: string;
+  date: string | null; // recording date, DD.MM.YYYY
+  lib: number | null; // library part number
+}
+
+export const itemKey = (i: MailItem) => `${i.kind}:${i.id}:${i.lib ?? ""}`;
+
 function config() {
   const env = (k: string) => (process.env[k] ?? "").replace(/[\r\n]/g, "").trim();
   const user = env("GMAIL_USER");
   const pass = env("GMAIL_APP_PASSWORD");
   const from = env("MAIL_FROM");
-  let to: string[] = [];
-  try {
-    to = readFileSync(path.join(process.cwd(), "review-mail-to.txt"), "utf8")
-      .split("\n")
-      .map((l) => l.replace(/#.*/, "").trim())
-      .filter((l) => l.includes("@"));
-  } catch {
-    // no file: mail off
-  }
+  const to = recipients();
   return user && pass && from && to.length ? { user, pass, from, to } : null;
 }
 
@@ -57,11 +80,9 @@ export interface QueuedChange {
   current: string | null;
 }
 
-/** Called by syncDayReview after it reset approvals. `hadMarks`: the day had ReviewMark rows before. */
-export async function queueReviewMail(dayId: string, changes: QueuedChange[], hadMarks: boolean, now = new Date()): Promise<void> {
-  if (!config()) return;
-  // A second replacement in a row may find no marks left (the first one removed them).
-  if (!hadMarks && !(await prisma.reviewMail.count({ where: { dayId } }))) return;
+/** Called by syncDayReview after it reset approvals. `checked`: the day had marks, now or before an earlier reset. */
+export async function queueReviewMail(dayId: string, changes: QueuedChange[], checked: boolean, now = new Date()): Promise<void> {
+  if (!checked || !config()) return;
   if (await isPastBroadcast(dayId, now)) return;
   await prisma.reviewMail.createMany({ data: changes.map((c) => ({ dayId, ...c, createdAt: now })) });
 }
@@ -85,8 +106,14 @@ export async function flushReviewMail(now = new Date()): Promise<"sent" | "faile
   }
 
   try {
+    // checked again here, retries included: a lesson may have aired while its change waited
+    const past = new Set<string>();
+    for (const dayId of Array.from(new Set(rows.map((r) => r.dayId)))) if (await isPastBroadcast(dayId, now)) past.add(dayId);
+    const upcoming = rows.filter((r) => !past.has(r.dayId));
+    if (past.size) await prisma.reviewMail.deleteMany({ where: { claim, dayId: { in: Array.from(past) } } });
+    if (!upcoming.length) return "idle";
     const cfg = config();
-    const mail = cfg && (await buildMail(rows));
+    const mail = cfg && (await buildMail(upcoming));
     if (cfg && mail) await sendMail(cfg, mail);
     await prisma.reviewMail.deleteMany({ where: { claim } });
     return cfg && mail ? "sent" : "off";
@@ -107,6 +134,28 @@ interface Mail {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+const parseItems = (json: string | null): MailItem[] => (json ? (JSON.parse(json) as MailItem[]) : []);
+
+function itemText(i: MailItem): string {
+  if (i.kind === "article") return `מאמר: ${i.name}`;
+  return `${i.name}${i.date ? ` (${i.date})` : ""}${i.lib != null ? ` · חלק ${i.lib} בספרייה` : ""}`;
+}
+
+/** The lines for one part: [label, text] pairs. */
+function describeChange(previous: MailItem[], current: MailItem[]): [string, string][] {
+  const list = (items: MailItem[], text = itemText) => items.map(text).join("; ") || "—";
+  const keys = (items: MailItem[]) => items.map(itemKey).sort().join("|");
+  if (current.length && keys(previous) === keys(current)) return [["השיעור הוחלף והוחזר, והסימונים שלו נמחקו", list(current)]];
+  const sameNameOther = (c: MailItem) =>
+    c.kind === "lesson" &&
+    !previous.some((p) => p.id === c.id) &&
+    previous.some((p) => p.kind === "lesson" && p.id !== "" && p.name === c.name);
+  return [
+    ["היה", list(previous)],
+    ["עכשיו", list(current, (c) => itemText(c) + (sameNameOther(c) ? " (שיעור אחר באותו שם)" : ""))],
+  ];
+}
+
 async function buildMail(rows: (QueuedChange & { dayId: string })[]): Promise<Mail | null> {
   const days = await prisma.lineupDay.findMany({
     where: { id: { in: Array.from(new Set(rows.map((r) => r.dayId))) } },
@@ -126,7 +175,7 @@ async function buildMail(rows: (QueuedChange & { dayId: string })[]): Promise<Ma
       .sort((a, b) => a - b)
       .map((part) => {
         const list = mine.filter((r) => r.part === part);
-        return { part, previous: list[0].previous || "—", current: list[list.length - 1].current || "—" };
+        return { part, lines: describeChange(parseItems(list[0].previous), parseItems(list[list.length - 1].current)) };
       });
     return { title: `${name}, ${day}.${m}.${y}`, parts, week: d.lineup.weekStart.toISOString().slice(0, 10) };
   });
@@ -138,7 +187,7 @@ async function buildMail(rows: (QueuedChange & { dayId: string })[]): Promise<Ma
   const text = [
     intro,
     "",
-    ...sections.flatMap((s) => [s.title, ...s.parts.flatMap((p) => [`חלק ${p.part}`, `היה: ${p.previous}`, `עכשיו: ${p.current}`]), ""]),
+    ...sections.flatMap((s) => [s.title, ...s.parts.flatMap((p) => [`חלק ${p.part}`, ...p.lines.map(([k, v]) => `${k}: ${v}`)]), ""]),
     ...links,
     "",
     footer,
@@ -150,7 +199,7 @@ async function buildMail(rows: (QueuedChange & { dayId: string })[]): Promise<Ma
     ...sections.map(
       (s) =>
         `<h3>${esc(s.title)}</h3>` +
-        s.parts.map((p) => `<p><b>חלק ${p.part}</b><br>היה: <bdi>${esc(p.previous)}</bdi><br>עכשיו: <bdi>${esc(p.current)}</bdi></p>`).join(""),
+        s.parts.map((p) => `<p><b>חלק ${p.part}</b>${p.lines.map(([k, v]) => `<br>${k}: <bdi>${esc(v)}</bdi>`).join("")}</p>`).join(""),
     ),
     ...links.map((l) => `<p><a href="${l}">${l}</a></p>`),
     `<p style="color:#666;font-size:12px">${footer}</p>`,

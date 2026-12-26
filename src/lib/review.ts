@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
-import { queueReviewMail } from "@/lib/review-mail";
+import { queueReviewMail, itemKey, type MailItem } from "@/lib/review-mail";
 import { fetchTemplates, templateLabel } from "@/lib/kli-client";
 import { addSecondsToTime, timecodeToSeconds } from "@/lib/timecodes";
 import { timeToSeconds } from "@/lib/day-budget";
@@ -109,9 +109,14 @@ interface PartSnapshot {
   label: string; // human readable description of the lesson (shown as "what it was before")
   media: string; // recording + links + timecodes
   times: string; // durations
+  items?: MailItem[]; // every lesson and article, as named in the mail (absent in old snapshots)
 }
 interface DaySnapshot {
   parts: Record<string, PartSnapshot>;
+  /** what a part held before something was taken out of it, until a change is mailed (checked days only) */
+  was?: Record<string, MailItem[]>;
+  /** a reset has removed marks from this day, so it counts as checked even with none left */
+  checked?: boolean;
 }
 
 function partSnapshot(slots: DaySlot[]): PartSnapshot {
@@ -133,7 +138,51 @@ function partSnapshot(slots: DaySlot[]): PartSnapshot {
     )
     .join("|");
   const times = contentSlots.map((s) => slotDur(s)).join(",");
-  return { lessons, label, media, times };
+  return { lessons, label, media, times, items: partItems(slots) };
+}
+
+/** Every lesson and article of a part, once each, in slot order. */
+function partItems(slots: DaySlot[]): MailItem[] {
+  const items: MailItem[] = [];
+  for (const s of slots) {
+    const isArticle = s.slotType === "article_reading";
+    if (isArticle) {
+      const name = s.label ?? s.studyMaterialSourceRef ?? s.lesson?.articleSourceRef ?? s.studyMaterialLink;
+      const id = s.studyMaterialLink?.match(/\/sources\/([\w-]+)/)?.[1] ?? s.studyMaterialLink ?? name;
+      if (name && id) items.push({ kind: "article", id, name, date: null, lib: null });
+    }
+    // an article slot's linked lesson is listed too, unless the part already plays it
+    if (s.lessonId && !(isArticle && slots.some((o) => o !== s && o.lessonId === s.lessonId && o.slotType !== "article_reading"))) {
+      items.push({ kind: "lesson", id: s.lessonId, name: s.lesson?.sourceRef ?? "שיעור ללא שם", date: fmtDate(s.lesson?.recordingDate), lib: s.lessonPart?.partNumber ?? null });
+    }
+  }
+  return Array.from(new Map(items.map((i) => [itemKey(i), i])).values());
+}
+
+/** A part as it stood in a stored snapshot; old snapshots only have a label. */
+function storedItems(p: PartSnapshot | undefined): MailItem[] {
+  if (!p) return [];
+  return p.items ?? (p.label ? [{ kind: "lesson", id: "", name: p.label, date: null, lib: null }] : []);
+}
+
+/** Carries `was` and `checked` from the stored snapshot to the new one. */
+function carryMailState(before: DaySnapshot, snap: DaySnapshot, changed: Set<number>, checked: boolean, hadMarks: boolean): void {
+  const was: Record<string, MailItem[]> = {};
+  for (const k of Array.from(new Set([...Object.keys(before.parts), ...Object.keys(before.was ?? {})]))) {
+    if (changed.has(Number(k))) continue; // used by this change's mail
+    const op = before.parts[k];
+    const np = snap.parts[k];
+    const now = new Set((np?.items ?? []).map(itemKey));
+    const kept = before.was?.[k];
+    if (kept) {
+      if (!kept.every((i) => now.has(itemKey(i)))) was[k] = kept;
+    } else if (checked && op) {
+      const removed = op.items ? op.items.some((i) => !now.has(itemKey(i))) : (np?.lessons.length ?? 0) < op.lessons.length;
+      if (removed) was[k] = storedItems(op);
+    }
+  }
+  if (Object.keys(was).length) snap.was = was;
+  if (before.checked || (changed.size > 0 && hadMarks)) snap.checked = true;
 }
 
 function daySnapshot(slots: DaySlot[]): DaySnapshot {
@@ -162,13 +211,6 @@ function diffSnapshots(o: DaySnapshot, n: DaySnapshot) {
   return out;
 }
 
-/** What a part plays, as written in the mail (the library part number tells two cuts of a lesson apart). */
-function describePart(p: PartSnapshot | undefined): string | null {
-  if (!p) return null;
-  const nums = p.lessons.map((x) => x.split("|")[1]).filter((n) => /^\d+$/.test(n));
-  return [p.label, ...nums.map((n) => `חלק ${n} בספרייה`)].filter(Boolean).join(" · ") || null;
-}
-
 async function loadDaySlots(dayId: string): Promise<DaySlot[]> {
   const slots = await prisma.lineupSlot.findMany({
     where: { dayId },
@@ -187,9 +229,15 @@ async function loadDaySlots(dayId: string): Promise<DaySlot[]> {
 export async function syncDayReview(dayId: string): Promise<void> {
   const slots = await loadDaySlots(dayId);
   const snap = daySnapshot(slots);
+  const stored = await prisma.dayFingerprint.findUnique({ where: { dayId } });
+  const before = stored ? (JSON.parse(stored.snapshot) as DaySnapshot) : null;
+  const changes = before ? diffSnapshots(before, snap) : [];
+  const hadMarks = before ? (await prisma.reviewMark.count({ where: { dayId } })) > 0 : false;
+  const checked = hadMarks || !!before?.checked;
+  if (before) carryMailState(before, snap, new Set(changes.map((c) => c.part)), checked, hadMarks);
+
   const json = JSON.stringify(snap);
   const fingerprint = createHash("sha1").update(json).digest("hex");
-  const stored = await prisma.dayFingerprint.findUnique({ where: { dayId } });
   if (stored?.fingerprint === fingerprint) return;
 
   // Claim the transition first so overlapping calls (slot save + page loads) record each change once:
@@ -209,13 +257,10 @@ export async function syncDayReview(dayId: string): Promise<void> {
     return;
   }
 
-  const before = JSON.parse(stored.snapshot) as DaySnapshot;
-  const changes = diffSnapshots(before, snap);
-  if (changes.length === 0) return;
+  if (!before || changes.length === 0) return;
   await prisma.lineupChange.createMany({
     data: changes.map((c) => ({ dayId, kind: c.kind, part: c.part, previous: c.previous })),
   });
-  const hadMarks = (await prisma.reviewMark.count({ where: { dayId } })) > 0;
   // The whole-lesson content approval resets; censorship and technical checks reset only for the changed part(s).
   await prisma.reviewMark.updateMany({
     where: { dayId, kind: "content" },
@@ -225,8 +270,12 @@ export async function syncDayReview(dayId: string): Promise<void> {
     where: { dayId, kind: { in: ["censorship", "technical"] }, part: { in: Array.from(new Set(changes.map((c) => c.part))) } },
   });
   try {
-    const queued = changes.map((c) => ({ part: c.part, previous: describePart(before.parts[c.part]), current: describePart(snap.parts[c.part]) }));
-    await queueReviewMail(dayId, queued, hadMarks);
+    const queued = changes.map((c) => ({
+      part: c.part,
+      previous: JSON.stringify(before.was?.[c.part] ?? storedItems(before.parts[c.part])),
+      current: JSON.stringify(snap.parts[c.part]?.items ?? []),
+    }));
+    await queueReviewMail(dayId, queued, checked);
   } catch (e) {
     console.error("[review-mail] queue failed", dayId, e); // never breaks saving a lineup
   }
