@@ -115,7 +115,7 @@ interface DaySnapshot {
 
 function partSnapshot(slots: DaySlot[]): PartSnapshot {
   const lessonSlots = slots.filter((s) => s.lessonId || s.lessonPartId);
-  const lessons = lessonSlots.map((s) => `${s.lessonId ?? ""}|${s.lessonPartId ?? ""}`);
+  const lessons = lessonSlots.map((s) => `${s.lessonId ?? ""}|${s.lessonPart?.partNumber ?? ""}`);
   const rec = slots.find((s) => s.slotType === "recorded_lesson") ?? lessonSlots[0];
   const art = slots.find((s) => s.slotType === "article_reading");
   const label =
@@ -141,22 +141,22 @@ function daySnapshot(slots: DaySlot[]): DaySnapshot {
   return { parts };
 }
 
-function diffSnapshots(o: DaySnapshot, n: DaySnapshot): { kind: ChangeKind; part: number; previous: string | null }[] {
+/** A change is a lesson, library part or article the part didn't have before; times, ranges and links aren't. */
+function diffSnapshots(o: DaySnapshot, n: DaySnapshot) {
   const out: { kind: ChangeKind; part: number; previous: string | null }[] = [];
-  const keys = Array.from(new Set([...Object.keys(o.parts), ...Object.keys(n.parts)]));
-  for (const k of keys) {
+  const arts = (p?: PartSnapshot) => Array.from((p?.media ?? "").matchAll(/article_reading~[^~]*\/sources\/([\w-]+)/g), (m) => m[1]);
+  const isNum = (x: string) => /^\d+$/.test(x);
+  for (const [k, np] of Object.entries(n.parts)) {
     const op = o.parts[k];
-    const np = n.parts[k];
-    const had = !!op && op.lessons.length > 0;
-    const has = !!np && np.lessons.length > 0;
-    const part = Number(k);
-    if (!had && has) out.push({ kind: "added", part, previous: null });
-    else if (had && !has) out.push({ kind: "replaced", part, previous: op.label || null });
-    else if (had && has) {
-      if (op.lessons.join(",") !== np.lessons.join(",")) out.push({ kind: "replaced", part, previous: op.label || null });
-      else if (op.media !== np.media) out.push({ kind: "media_updated", part, previous: null });
-      else if (op.times !== np.times) out.push({ kind: "times_updated", part, previous: null });
-    }
+    const had = (op?.lessons ?? []).map((x) => x.split("|"));
+    const newLesson = np.lessons.some((x) => {
+      const [id, num] = x.split("|");
+      const same = had.filter((h) => h[0] === id);
+      return !same.length || (isNum(num) && same.every((h) => isNum(h[1]) && h[1] !== num));
+    });
+    const old = arts(op);
+    if (newLesson || (old.length > 0 && arts(np).some((a) => !old.includes(a))))
+      out.push({ kind: had.length ? "replaced" : "added", part: Number(k), previous: op?.label || null });
   }
   return out;
 }
