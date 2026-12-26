@@ -440,6 +440,19 @@ model LineupChange {
   @@index([dayId])
 }
 
+// Replacements waiting to be mailed to the approvers (src/lib/review-mail.ts). Deleted once sent.
+model ReviewMail {
+  id        String    @id @default(cuid())
+  dayId     String
+  part      Int
+  previous  String?
+  current   String?
+  createdAt DateTime  @default(now())
+  sendAfter DateTime? // set after a failed send
+  claim     String?   // the send attempt that holds this row
+  claimedAt DateTime?
+}
+
 // Per-day fingerprint of review-relevant content, kept to detect changes between slot writes.
 model DayFingerprint {
   dayId       String   @id

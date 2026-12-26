@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
+import { queueReviewMail } from "@/lib/review-mail";
 import { fetchTemplates, templateLabel } from "@/lib/kli-client";
 import { addSecondsToTime, timecodeToSeconds } from "@/lib/timecodes";
 import { timeToSeconds } from "@/lib/day-budget";
@@ -161,6 +162,13 @@ function diffSnapshots(o: DaySnapshot, n: DaySnapshot) {
   return out;
 }
 
+/** What a part plays, as written in the mail (the library part number tells two cuts of a lesson apart). */
+function describePart(p: PartSnapshot | undefined): string | null {
+  if (!p) return null;
+  const nums = p.lessons.map((x) => x.split("|")[1]).filter((n) => /^\d+$/.test(n));
+  return [p.label, ...nums.map((n) => `חלק ${n} בספרייה`)].filter(Boolean).join(" · ") || null;
+}
+
 async function loadDaySlots(dayId: string): Promise<DaySlot[]> {
   const slots = await prisma.lineupSlot.findMany({
     where: { dayId },
@@ -201,11 +209,13 @@ export async function syncDayReview(dayId: string): Promise<void> {
     return;
   }
 
-  const changes = diffSnapshots(JSON.parse(stored.snapshot) as DaySnapshot, snap);
+  const before = JSON.parse(stored.snapshot) as DaySnapshot;
+  const changes = diffSnapshots(before, snap);
   if (changes.length === 0) return;
   await prisma.lineupChange.createMany({
     data: changes.map((c) => ({ dayId, kind: c.kind, part: c.part, previous: c.previous })),
   });
+  const hadMarks = (await prisma.reviewMark.count({ where: { dayId } })) > 0;
   // The whole-lesson content approval resets; censorship and technical checks reset only for the changed part(s).
   await prisma.reviewMark.updateMany({
     where: { dayId, kind: "content" },
@@ -214,6 +224,12 @@ export async function syncDayReview(dayId: string): Promise<void> {
   await prisma.reviewMark.deleteMany({
     where: { dayId, kind: { in: ["censorship", "technical"] }, part: { in: Array.from(new Set(changes.map((c) => c.part))) } },
   });
+  try {
+    const queued = changes.map((c) => ({ part: c.part, previous: describePart(before.parts[c.part]), current: describePart(snap.parts[c.part]) }));
+    await queueReviewMail(dayId, queued, hadMarks);
+  } catch (e) {
+    console.error("[review-mail] queue failed", dayId, e); // never breaks saving a lineup
+  }
 }
 
 /** Never throws — used from write routes where review bookkeeping must not fail the request. */
