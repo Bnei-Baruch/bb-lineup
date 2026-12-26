@@ -44,5 +44,8 @@ prisma/*.db-shm
 prisma/*.db-wal
 DEPLOY.md
 
+# approvers' addresses for the review mail
+/review-mail-to.txt
+
 # db backups — never commit full DB dumps
 /backups/
