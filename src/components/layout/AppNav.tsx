@@ -10,6 +10,7 @@ const links = [
   { href: () => `/lineup/${currentWeekParam()}`, label: "לוח שבועי" },
   { href: () => "/today", label: "היום" },
   { href: () => `/review/${currentWeekParam()}`, label: "בדיקה שבועית" },
+  { href: () => "/messages", label: "הודעות ושקופיות" },
   { href: () => "/planning", label: "תכנון" },
   { href: () => "/library", label: "ספרייה" },
   { href: () => "/components-page", label: "רכיבים" },
@@ -18,16 +19,16 @@ const links = [
 ];
 
 // Broadcast day-view pages (not their /edit siblings) render full-screen, no nav chrome.
-const BROADCAST_VIEW = /^\/lineup\/[^/]+\/day\/[^/]+(\/(?!edit$)[^/]+)?$/;
+const BROADCAST_VIEW = /^\/lineup\/[^/]+\/day\/[^/]+(\/(?!edit$)[^/]+)?$|^\/slides\//;
 
 export function AppNav() {
   const pathname = usePathname();
-  const { authenticated, isAdmin, userName, logout } = useAuth();
+  const { authenticated, isAdmin, canEditMessages, userName, logout } = useAuth();
 
   if (BROADCAST_VIEW.test(pathname)) return null;
 
   const isLineupsListActive = pathname === "/lineup";
-  const visibleLinks = isAdmin ? links : links.filter((l) => l.label === "לוח שבועי" || l.label === "היום" || l.label === "תכנון" || l.label === "בדיקה שבועית");
+  const visibleLinks = isAdmin ? links : links.filter((l) => l.label === "לוח שבועי" || l.label === "היום" || l.label === "תכנון" || l.label === "בדיקה שבועית" || (canEditMessages && l.label === "הודעות ושקופיות"));
 
   return (
     <nav className="border-b border-border bg-card sticky top-0 z-50">

@@ -51,6 +51,7 @@ All routes are Next.js Route Handlers. Key groups:
 - `/components`, `/components/[id]` — component template CRUD
 - `/lineup-rules`, `/week-templates` — AI rule sets and day templates
 - `/km/unit`, `/km/sources`, `/km/source-wordcount` — proxy to KabbalaMedia external API (`src/lib/km-client.ts`)
+- `/messages`, `/messages/slide`, `/messages/day` — closing messages and their slides
 - `/ai/plan-week` — calls Claude API with tool-calling to generate a weekly schedule
 
 ### Shared Utilities (`src/lib/`)
@@ -74,6 +75,12 @@ Central type definitions and constants shared between client and server:
 One-table week view for checking lessons. Three independent review kinds stored in `ReviewMark` (`src/lib/review.ts`): `content` (top row, approved/rejected, note only when rejected), `censorship` (every part: approved/progress/edited), `technical` (part 1: checked + note). Marking needs Keycloak realm role `lineup_reviewer` or `lineup_admin` (`useAuth().canReview`); the API can't verify roles (shared `x-api-token`), so this is UI-enforced. `syncDayReview(dayId)` diffs a day's lesson content against `DayFingerprint`, records `LineupChange` rows (orange labels), resets the content approval and deletes the censorship/technical marks of the changed part(s) (only lesson-bearing slots count as a change); it is called from the slot write routes and on every week load.
 
 A replacement that resets approvals on a day that had marks (and has not aired yet) is mailed to the approvers (`src/lib/review-mail.ts`, queued in `ReviewMail`, timer started by `src/instrumentation.ts`). On only when `review-mail-to.txt` (app root, one bare address per line, git-ignored) has addresses and `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_FROM` are set.
+
+### Closing messages and slides (`/messages`)
+
+Messages for the narrator, each with an optional uploaded slide, chosen weekdays and a date range (`LineupMessage`). They are matched by date when the morning session's day view is shown (`src/lib/message-rules.ts`, `src/lib/messages.ts`) and never copied into slots, so an edit shows up on days that are already built. They replace the content and Google links of the first "הודעות לסיום" slot; a day with no messages keeps the links. `/slides/today` is a fixed address with the next morning lesson's slides, full screen.
+
+Editing needs Keycloak realm role `lineup_messages` or `lineup_admin`. Unlike the other routes, the write routes here verify the person's Keycloak token on the server (`src/lib/server-auth.ts`). Pictures are saved outside the app, in `../lineup-slides` or `LINEUP_SLIDES_DIR`; include that folder in backups.
 
 ### Frontend Component Layout
 

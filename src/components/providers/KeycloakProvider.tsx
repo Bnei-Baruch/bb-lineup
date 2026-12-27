@@ -10,6 +10,8 @@ interface AuthState {
   isAdmin: boolean;
   /** may mark the weekly review: realm role `lineup_reviewer` or `lineup_admin` */
   canReview: boolean;
+  /** may edit the closing messages and slides: realm role `lineup_messages` or `lineup_admin` */
+  canEditMessages: boolean;
   userName: string | null;
   login: () => void;
   logout: () => void;
@@ -20,6 +22,7 @@ const AuthContext = createContext<AuthState>({
   authenticated: false,
   isAdmin: false,
   canReview: false,
+  canEditMessages: false,
   userName: null,
   login: () => {},
   logout: () => {},
@@ -47,6 +50,12 @@ function deriveCanReview(): boolean {
   const parsed = keycloak.tokenParsed as { realm_access?: { roles?: string[] } } | undefined;
   const roles = parsed?.realm_access?.roles ?? [];
   return roles.includes("lineup_reviewer") || roles.includes("lineup_admin");
+}
+
+function deriveCanEditMessages(): boolean {
+  const parsed = keycloak.tokenParsed as { realm_access?: { roles?: string[] } } | undefined;
+  const roles = parsed?.realm_access?.roles ?? [];
+  return roles.includes("lineup_messages") || roles.includes("lineup_admin");
 }
 
 export function KeycloakProvider({ children }: { children: React.ReactNode }) {
@@ -87,6 +96,7 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
     authenticated,
     isAdmin: authenticated && deriveIsAdmin(),
     canReview: authenticated && deriveCanReview(),
+    canEditMessages: authenticated && deriveCanEditMessages(),
     userName: authenticated ? deriveUserName() : null,
     login: () => keycloak.login({ redirectUri: window.location.href }),
     logout: () => keycloak.logout({ redirectUri: `${window.location.origin}/lineup` }),

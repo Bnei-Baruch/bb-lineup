@@ -460,3 +460,22 @@ model DayFingerprint {
   snapshot    String   // JSON: {parts:[{part, label, source}]}
   updatedAt   DateTime @updatedAt
 }
+
+// Closing messages for the narrator, each with an optional slide (an uploaded picture).
+// Shown by date in the morning session's "הודעות לסיום" slot (src/lib/messages.ts); never copied into slots.
+model LineupMessage {
+  id         String   @id @default(cuid())
+  title      String
+  text       String   @default("") // may hold {יום} and {תאריך}
+  slideFile  String?  // file name inside the slides folder (src/lib/message-slides.ts)
+  daysOfWeek String   // JSON int[] 0-6 (0=Sun)
+  startDate  String   // YYYY-MM-DD, inclusive
+  endDate    String   // YYYY-MM-DD, inclusive
+  skipDates  String   @default("[]") // JSON YYYY-MM-DD[]
+  sortOrder  Int      @default(0)
+  updatedBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([endDate])
+}

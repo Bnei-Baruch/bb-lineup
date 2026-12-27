@@ -16,6 +16,9 @@ import {
 } from "./slot-table-shared";
 import { parseCustomLinks } from "@/lib/custom-links";
 import { partTitle } from "@/lib/part-title";
+import { isClosingItem, slideUrl, CLOSING_ITEM } from "@/lib/message-rules";
+import type { DayMessage } from "@/types/messages";
+import { useDayMessages } from "@/components/messages/useDayMessages";
 import { MediaCheckBanner, MediaCheckBadge, useMediaCheck } from "./MediaCheck";
 
 const ROW_HIGHLIGHTS_KEY = "dayview-row-highlights";
@@ -29,6 +32,9 @@ interface DayViewProps {
   day: DayWithSlots;
   dayLabel: string;
   contentCutoffIndex?: number | null;
+  /** the day whose closing messages show here; null when this isn't the morning lesson */
+  messagesDate?: string | null;
+  messages?: DayMessage[];
 }
 
 function getIsraelTimeSec(): number {
@@ -49,7 +55,22 @@ interface NowPlaying {
   durationSec?: number;
 }
 
-export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentCutoffIndex }: DayViewProps) {
+function ClosingMessages({ slot, messages }: { slot: SlotWithLesson; messages: DayMessage[] }) {
+  const own = slot.narratorScript?.trim();
+  return (
+    <div className="space-y-3">
+      {own && own !== CLOSING_ITEM && <span className="block">{own}</span>}
+      {messages.map((m, i) => (
+        <div key={m.id}>
+          <span className="block font-semibold">{messages.length > 1 ? `הודעה ${i + 1}: ` : ""}{m.title}</span>
+          {m.text && <span className="block">{m.text}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentCutoffIndex, messagesDate = null, messages = [] }: DayViewProps) {
   const router = useRouter();
   const { isAdmin } = useAuth();
   const activeRowRef = useRef<HTMLTableRowElement | null>(null);
@@ -126,6 +147,11 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
 
   // Pre-lesson media check (PlayDeck files + shidur playlists vs. this day's lineup) — today only.
   const mediaCheck = useMediaCheck(day.id);
+  // Messages and slides entered on /messages take the place of the closing item's Google links.
+  // A day with none keeps the links.
+  const closingMessages = useDayMessages(messagesDate, messages);
+  const closingSlotId = closingMessages.length > 0 ? day.slots.find(isClosingItem)?.id ?? null : null;
+
   const mediaCheckBySlot = new Map((mediaCheck?.slots ?? []).map((c) => [c.slotId, c]));
 
   // Scroll to the active/live row on initial load
@@ -650,7 +676,7 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
                       </td>
                       {/* תוכן */}
                       <td className="px-3 py-3 whitespace-pre-wrap leading-snug border-s-2 border-s-slate-300">
-                        {(() => { const { main, sub } = contentText(slot); return (<><span className="block">{main}</span>{sub && <span className="block text-xs text-muted-foreground mt-0.5">{sub}</span>}</>); })()}
+                        {slot.id === closingSlotId ? <ClosingMessages slot={slot} messages={closingMessages} /> : (() => { const { main, sub } = contentText(slot); return (<><span className="block">{main}</span>{sub && <span className="block text-xs text-muted-foreground mt-0.5">{sub}</span>}</>); })()}
                         {slot.lesson?.recordingDate && (
                           <span className="block text-xs text-muted-foreground tabular-nums mt-0.5">
                             {slot.lesson.recordingDate.slice(0, 10)}
@@ -665,13 +691,16 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
                       {/* חומר לימוד */}
                       <td className="px-3 py-3 border-s-2 border-s-slate-300">
                         <div className="flex flex-col gap-1.5">
-                          {slot.lineupLink && (
+                          {slot.id === closingSlotId && closingMessages.map((m) => m.slideFile && (
+                            <TableLink key={m.id} href={slideUrl(m.slideFile)} label={`שקופית: ${m.title}`} />
+                          ))}
+                          {slot.id !== closingSlotId && slot.lineupLink && (
                             <TableLink
                               href={slot.lineupLink}
-                              label={slot.component?.name === "הודעות לסיום" ? "הודעות קריין" : "ליינאפ"}
+                              label={slot.component?.name === CLOSING_ITEM ? "הודעות קריין" : "ליינאפ"}
                             />
                           )}
-                          {slot.slidesLink && (
+                          {slot.id !== closingSlotId && slot.slidesLink && (
                             <TableLink href={slot.slidesLink} label="שקופיות" />
                           )}
                           {slot.studyMaterialLink && (

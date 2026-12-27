@@ -21,6 +21,7 @@ import {
   COLS, TABLE_STYLE, Colgroup, SLOT_ROW_COLORS, TableLink,
   timeToSec, secToHHMMSS, itemLabel, contentText, linkifyText,
 } from "./slot-table-shared";
+import { CLOSING_ITEM, isClosingItem } from "@/lib/message-rules";
 import { parseCustomLinks } from "@/lib/custom-links";
 import { partTitle } from "@/lib/part-title";
 
@@ -233,12 +234,13 @@ function SlotRow({ slot, clockTime, endTime, isChild, canNest, altBg, onRowClick
           {slot.lineupLink && (
             <TableLink
               href={slot.lineupLink}
-              label={slot.component?.name === "הודעות לסיום" ? "הודעות קריין" : "ליינאפ"}
+              label={slot.component?.name === CLOSING_ITEM ? "הודעות קריין" : "ליינאפ"}
             />
           )}
           {slot.slidesLink && (
             <TableLink href={slot.slidesLink} label="שקופיות" />
           )}
+          {isClosingItem(slot) && <TableLink href="/messages" label="הודעות ושקופיות" />}
           {slot.studyMaterialLink && (
             <TableLink href={slot.studyMaterialLink} label="מאמר" />
           )}
