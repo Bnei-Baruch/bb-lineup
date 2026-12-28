@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { authHeaders } from "@/lib/keycloak-token";
 import { formatDate } from "@/lib/dates";
-import type { DayOrder } from "@/types/messages";
+import type { DayOrder, Lesson } from "@/types/messages";
+import { LESSON_NAMES } from "@/lib/message-rules";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-/** Order and hide the closing messages of one day only. */
-export function DayOrderDialog({ date, onClose, onSaved }: { date: string; onClose: () => void; onSaved: () => void }) {
+/** Order and hide the closing messages of one lesson on one day. */
+export function DayOrderDialog({ date, lesson, onClose, onSaved }: { date: string; lesson: Lesson; onClose: () => void; onSaved: () => void }) {
   const [day, setDay] = useState<DayOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,7 +28,7 @@ export function DayOrderDialog({ date, onClose, onSaved }: { date: string; onClo
   }
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { call({}, `/api/messages/day/order?date=${date}`).then(setDay); }, [date]);
+  useEffect(() => { call({}, `/api/messages/day/order?date=${date}&lesson=${lesson}`).then(setDay); }, [date, lesson]);
 
   function move(i: number, by: -1 | 1) {
     if (!day) return;
@@ -44,6 +45,7 @@ export function DayOrderDialog({ date, onClose, onSaved }: { date: string; onClo
       method: "PUT",
       body: JSON.stringify({
         date,
+        lesson,
         ids: general ? null : day.items.map((m) => m.id),
         hidden: day.items.filter((m) => m.hidden).map((m) => m.id),
       }),
@@ -55,9 +57,9 @@ export function DayOrderDialog({ date, onClose, onSaved }: { date: string; onClo
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent dir="rtl" showCloseButton={false} onClick={(e) => e.stopPropagation()}>
-        <DialogTitle>{`סדר ההודעות ל־${formatDate(new Date(date + "T00:00:00.000Z"))}`}</DialogTitle>
+        <DialogTitle>{`סדר ההודעות · שיעור ${LESSON_NAMES[lesson]} · ${formatDate(new Date(date + "T00:00:00.000Z"))}`}</DialogTitle>
         {!day && !error && <p className="text-muted-foreground">טוען...</p>}
-        {day && day.items.length === 0 && <p className="text-muted-foreground">אין הודעות ליום הזה</p>}
+        {day && day.items.length === 0 && <p className="text-muted-foreground">אין הודעות לשיעור הזה</p>}
         <ul className="space-y-1">
           {day?.items.map((m, i) => (
             <li key={m.id} className="flex items-center gap-2 rounded-md border border-border px-2 py-1">

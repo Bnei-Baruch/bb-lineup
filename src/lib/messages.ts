@@ -1,8 +1,8 @@
 import type { LineupMessage } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { addDays, isoDay, parseWeekParam, toWeekStart } from "@/lib/dates";
-import { appliesOn, dowOf, isClosingItem, isMorningSession, messagesFor, type MessageInput } from "@/lib/message-rules";
-import type { CalendarDay, DayMessage, DayOrder, MessageDto } from "@/types/messages";
+import { appliesOn, dowOf, isClosingItem, lessonOfSession, LESSONS, messagesFor, type MessageInput } from "@/lib/message-rules";
+import type { CalendarDay, DayMessage, DayOrder, Lesson, MessageDto } from "@/types/messages";
 
 function parseList<T>(json: string): T[] {
   try {
@@ -17,12 +17,12 @@ export function toDto(m: LineupMessage): MessageDto {
   return {
     id: m.id, title: m.title, text: m.text, slideFile: m.slideFile,
     daysOfWeek: parseList<number>(m.daysOfWeek), startDate: m.startDate, endDate: m.endDate,
-    skipDates: parseList<string>(m.skipDates), sortOrder: m.sortOrder, updatedBy: m.updatedBy,
+    skipDates: parseList<string>(m.skipDates), sortOrder: m.sortOrder, updatedBy: m.updatedBy, lessons: parseList<Lesson>(m.lessons),
   };
 }
 
 export const toRow = (v: MessageInput) => ({
-  ...v, daysOfWeek: JSON.stringify(v.daysOfWeek), skipDates: JSON.stringify(v.skipDates),
+  ...v, daysOfWeek: JSON.stringify(v.daysOfWeek), skipDates: JSON.stringify(v.skipDates), lessons: JSON.stringify(v.lessons),
 });
 
 export async function listMessages(): Promise<MessageDto[]> {
@@ -38,49 +38,50 @@ async function messagesBetween(from: string, to: string): Promise<MessageDto[]> 
   return rows.map(toDto);
 }
 
-/** What the narrator reads, and the slides shown, on one day. */
-export async function dayMessages(date: string): Promise<DayMessage[]> {
-  const [all, orders] = await Promise.all([messagesBetween(date, date), dayOrders(date, date)]);
-  return inOrder(messagesFor(all, date), orders.get(date));
-}
+interface Order { ids: string[]; hidden: string[] }
 
-/** The days in the range that have their own order. */
-async function dayOrders(from: string, to: string): Promise<Map<string, string[]>> {
+const orderKey = (date: string, lesson: Lesson) => `${date} ${lesson}`;
+
+/** The orders and hidden messages of the lessons in the range. */
+async function dayOrders(from: string, to: string): Promise<Map<string, Order>> {
   const rows = await prisma.lineupMessageOrder.findMany({ where: { date: { gte: from, lte: to } } });
-  return new Map(rows.map((r) => [r.date, parseList<string>(r.ids)]));
+  return new Map(rows.map((r) => [orderKey(r.date, r.lesson as Lesson), { ids: parseList<string>(r.ids), hidden: parseList<string>(r.hidden) }]));
 }
 
-/** Sorts by the day's own order. A message added after the day was ordered goes last. */
+/** Sorts by the lesson's own order. A message added after it was ordered goes last. */
 function inOrder<T extends { id: string }>(items: T[], ids: string[] | undefined): T[] {
-  if (!ids) return items;
+  if (!ids?.length) return items;
   const at = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
   return [...items].sort((a, b) => at(a.id) - at(b.id));
 }
 
-/** Everything that falls on the day, hidden or not, for the day's order dialog. */
-export async function dayOrderItems(date: string): Promise<DayOrder> {
-  const [all, orders] = await Promise.all([messagesBetween(date, date), dayOrders(date, date)]);
-  const items = all
-    .filter((m) => appliesOn({ ...m, skipDates: [] }, date))
-    .map((m) => ({ id: m.id, title: m.title, hidden: m.skipDates.includes(date) }));
-  return { items: inOrder(items, orders.get(date)), custom: orders.has(date) };
+function shown(all: MessageDto[], date: string, lesson: Lesson, order: Order | undefined): DayMessage[] {
+  return inOrder(messagesFor(all, date, lesson), order?.ids).filter((m) => !order?.hidden.includes(m.id));
 }
 
-/** `hidden` is kept in each message's skipDates, so /messages shows the same thing. */
-export async function saveDayOrder(date: string, ids: string[] | null, hidden: string[], by: string): Promise<void> {
-  const falls = (await messagesBetween(date, date)).filter((m) => appliesOn({ ...m, skipDates: [] }, date));
-  for (const m of falls) {
-    const hide = hidden.includes(m.id);
-    if (hide === m.skipDates.includes(date)) continue;
-    const skipDates = hide ? [...m.skipDates, date].sort() : m.skipDates.filter((d) => d !== date);
-    await prisma.lineupMessage.updateMany({ where: { id: m.id }, data: { skipDates: JSON.stringify(skipDates), updatedBy: by } });
-  }
-  if (ids === null) {
-    await prisma.lineupMessageOrder.deleteMany({ where: { date } });
+/** What the narrator reads, and the slides shown, in one lesson. */
+export async function dayMessages(date: string, lesson: Lesson): Promise<DayMessage[]> {
+  const [all, orders] = await Promise.all([messagesBetween(date, date), dayOrders(date, date)]);
+  return shown(all, date, lesson, orders.get(orderKey(date, lesson)));
+}
+
+/** Everything that falls in the lesson, hidden or not, for its order dialog. */
+export async function dayOrderItems(date: string, lesson: Lesson): Promise<DayOrder> {
+  const [all, orders] = await Promise.all([messagesBetween(date, date), dayOrders(date, date)]);
+  const order = orders.get(orderKey(date, lesson));
+  const items = messagesFor(all, date, lesson).map((m) => ({ id: m.id, title: m.title, hidden: !!order?.hidden.includes(m.id) }));
+  return { items: inOrder(items, order?.ids), custom: !!order?.ids.length };
+}
+
+/** ids null goes back to the general order; what is hidden stays as sent. */
+export async function saveDayOrder(date: string, lesson: Lesson, ids: string[] | null, hidden: string[], by: string): Promise<void> {
+  const where = { date_lesson: { date, lesson } };
+  if (ids === null && hidden.length === 0) {
+    await prisma.lineupMessageOrder.deleteMany({ where: { date, lesson } });
     return;
   }
-  const data = { ids: JSON.stringify(ids), updatedBy: by };
-  await prisma.lineupMessageOrder.upsert({ where: { date }, create: { date, ...data }, update: data });
+  const data = { ids: JSON.stringify(ids ?? []), hidden: JSON.stringify(hidden), updatedBy: by };
+  await prisma.lineupMessageOrder.upsert({ where, create: { date, lesson, ...data }, update: data });
 }
 
 /** The days ahead for the entry screen, with a mark on days whose lineup has nowhere to show the messages. */
@@ -103,12 +104,14 @@ export async function messageCalendar(from: string, days: number): Promise<Calen
   for (const l of lineups) {
     for (const d of l.days) {
       if (d.slots.length === 0) continue; // the week exists, but this day isn't built yet
-      const ok = isMorningSession(0, d.broadcastStartTime) && d.slots.some(isClosingItem);
+      const ok = lessonOfSession(0, d.broadcastStartTime) === "morning" && d.slots.some(isClosingItem);
       state.set(isoDay(addDays(l.weekStart, d.dayOfWeek)), ok ? "ok" : "missing");
     }
   }
   return dates.map((date) => ({
     date, dow: dowOf(date), lineup: state.get(date) ?? "unbuilt",
-    messages: inOrder(messagesFor(all, date), orders.get(date)).map((m) => ({ id: m.id, title: m.title, hasSlide: !!m.slideFile })),
+    // every lesson of the day, each message once, in the order of the first lesson that shows it
+    messages: Array.from(new Map(LESSONS.flatMap((l) => shown(all, date, l, orders.get(orderKey(date, l))).map((m) => [m.id, m] as const))).values())
+      .map((m) => ({ id: m.id, title: m.title, hasSlide: !!m.slideFile, lessons: LESSONS.filter((l) => shown(all, date, l, orders.get(orderKey(date, l))).some((x) => x.id === m.id)) })),
   }));
 }
