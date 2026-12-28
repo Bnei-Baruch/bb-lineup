@@ -19,7 +19,7 @@ const links = [
 ];
 
 // Broadcast day-view pages (not their /edit siblings) render full-screen, no nav chrome.
-const BROADCAST_VIEW = /^\/lineup\/[^/]+\/day\/[^/]+(\/(?!edit$)[^/]+)?$|^\/slides\//;
+const BROADCAST_VIEW = /^\/lineup\/[^/]+\/day\/[^/]+(\/(?!edit$)[^/]+)?$|^\/slides\/|^\/narrator$/;
 
 export function AppNav() {
   const pathname = usePathname();

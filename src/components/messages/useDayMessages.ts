@@ -7,7 +7,7 @@ const POLL_MS = 60_000;
 
 /** One day's messages, re-read every minute because broadcast screens stay open for hours. Keeps the last
  *  known list when a read fails. `date` null = nothing to show. */
-export function useDayMessages(date: string | null, initial: DayMessage[] = []): DayMessage[] {
+export function useDayMessages(date: string | null, initial: DayMessage[] = [], version = 0): DayMessage[] {
   const [state, setState] = useState({ date, messages: initial });
 
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useDayMessages(date: string | null, initial: DayMessage[] = []):
     read();
     const id = setInterval(read, POLL_MS);
     return () => { stop = true; clearInterval(id); };
-  }, [date]);
+  }, [date, version]); // a new version reads again at once, after an edit on this screen
 
   return state.date === date ? state.messages : initial;
 }

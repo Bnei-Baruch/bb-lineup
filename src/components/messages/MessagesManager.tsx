@@ -136,6 +136,7 @@ export function MessagesManager() {
           <p className="text-sm text-muted-foreground">{`מופיעות לבד ב"${CLOSING_ITEM}" בשיעור הבוקר, לפי היום והתאריך`}</p>
         </div>
         <div className="flex items-center gap-2">
+          <Link href="/narrator" target="_blank" className="text-sm text-blue-600 hover:underline">דף הקריין</Link>
           <Link href="/slides/today" target="_blank" className="text-sm text-blue-600 hover:underline">השקופיות של השיעור הקרוב</Link>
           <Button onClick={() => setEditing("new")}><Plus /> הודעה חדשה</Button>
         </div>

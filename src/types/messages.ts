@@ -27,3 +27,10 @@ export interface CalendarDay {
   /** ok: the day's lineup shows them; missing: built, but has no closing slot; unbuilt: no lineup yet */
   lineup: "ok" | "missing" | "unbuilt";
 }
+
+/** A day's messages as its order dialog edits them. */
+export interface DayOrder {
+  items: { id: string; title: string; hidden: boolean }[];
+  /** the day has its own order */
+  custom: boolean;
+}

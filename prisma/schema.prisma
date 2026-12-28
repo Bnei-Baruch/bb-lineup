@@ -479,3 +479,11 @@ model LineupMessage {
 
   @@index([endDate])
 }
+
+// One day's own order of the closing messages. A day without a row follows LineupMessage.sortOrder.
+model LineupMessageOrder {
+  date      String   @id // YYYY-MM-DD
+  ids       String   // JSON LineupMessage ids, first to last
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}

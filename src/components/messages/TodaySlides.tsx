@@ -7,7 +7,7 @@ import { slideUrl } from "@/lib/message-rules";
 import { useDayMessages } from "./useDayMessages";
 
 /** Today's date until noon in Israel, tomorrow's after it: the slides are for the next morning lesson. */
-function slidesDate(): string {
+export function slidesDate(): string {
   const afternoon = isoToIsraelSec(new Date().toISOString()) >= 12 * 3600;
   return isoDay(addDays(todayInIsrael(), afternoon ? 1 : 0));
 }

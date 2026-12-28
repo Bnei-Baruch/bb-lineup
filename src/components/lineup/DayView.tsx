@@ -19,6 +19,7 @@ import { partTitle } from "@/lib/part-title";
 import { isClosingItem, slideUrl, CLOSING_ITEM } from "@/lib/message-rules";
 import type { DayMessage } from "@/types/messages";
 import { useDayMessages } from "@/components/messages/useDayMessages";
+import { DayOrderDialog } from "@/components/messages/DayOrderDialog";
 import { MediaCheckBanner, MediaCheckBadge, useMediaCheck } from "./MediaCheck";
 
 const ROW_HIGHLIGHTS_KEY = "dayview-row-highlights";
@@ -72,7 +73,7 @@ function ClosingMessages({ slot, messages }: { slot: SlotWithLesson; messages: D
 
 export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentCutoffIndex, messagesDate = null, messages = [] }: DayViewProps) {
   const router = useRouter();
-  const { isAdmin } = useAuth();
+  const { isAdmin, canEditMessages } = useAuth();
   const activeRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const [nowSec, setNowSec] = useState<number>(getIsraelTimeSec);
@@ -149,8 +150,11 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
   const mediaCheck = useMediaCheck(day.id);
   // Messages and slides entered on /messages take the place of the closing item's Google links.
   // A day with none keeps the links.
-  const closingMessages = useDayMessages(messagesDate, messages);
-  const closingSlotId = closingMessages.length > 0 ? day.slots.find(isClosingItem)?.id ?? null : null;
+  const [messagesVersion, setMessagesVersion] = useState(0);
+  const [ordering, setOrdering] = useState(false);
+  const closingMessages = useDayMessages(messagesDate, messages, messagesVersion);
+  const closingItemId = messagesDate ? day.slots.find(isClosingItem)?.id ?? null : null;
+  const closingSlotId = closingMessages.length > 0 ? closingItemId : null;
 
   const mediaCheckBySlot = new Map((mediaCheck?.slots ?? []).map((c) => [c.slotId, c]));
 
@@ -691,6 +695,13 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
                       {/* חומר לימוד */}
                       <td className="px-3 py-3 border-s-2 border-s-slate-300">
                         <div className="flex flex-col gap-1.5">
+                          {slot.id === closingItemId && canEditMessages && (
+                            <button type="button" onClick={(e) => { e.stopPropagation(); setOrdering(true); }}
+                              className="rounded border border-border bg-card px-2 py-1 text-xs font-medium hover:bg-accent">
+                              סדר ההודעות
+                            </button>
+                          )}
+                          {slot.id === closingSlotId && <TableLink href={`/narrator?date=${messagesDate}`} label="הודעות קריין" />}
                           {slot.id === closingSlotId && closingMessages.map((m) => m.slideFile && (
                             <TableLink key={m.id} href={slideUrl(m.slideFile)} label={`שקופית: ${m.title}`} />
                           ))}
@@ -801,6 +812,9 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
           </table>
         </div>
       </div>
+      {ordering && messagesDate && (
+        <DayOrderDialog date={messagesDate} onClose={() => setOrdering(false)} onSaved={() => setMessagesVersion((v) => v + 1)} />
+      )}
     </div>
   );
 }

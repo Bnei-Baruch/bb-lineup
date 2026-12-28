@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import keycloak from "@/lib/keycloak";
 import { Button } from "@/components/ui/button";
 
@@ -27,6 +28,9 @@ const AuthContext = createContext<AuthState>({
   login: () => {},
   logout: () => {},
 });
+
+// Display screens that open without signing in: the narrator's messages and the slides. They only read.
+const OPEN_PAGES = ["/narrator", "/slides/today"];
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -62,10 +66,11 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
   const [initialized, setInitialized] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const initStarted = useRef(false);
+  const open = OPEN_PAGES.includes(usePathname());
 
   useEffect(() => {
     // Guard against React StrictMode's double-invoke in dev — keycloak-js throws if init() runs twice.
-    if (initStarted.current) return;
+    if (open || initStarted.current) return;
     initStarted.current = true;
 
     keycloak.onTokenExpired = () => {
@@ -89,7 +94,7 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
         setInitialized(true);
       })
       .catch(() => setInitialized(true));
-  }, []);
+  }, [open]);
 
   const value: AuthState = {
     initialized,
@@ -101,6 +106,8 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
     login: () => keycloak.login({ redirectUri: window.location.href }),
     logout: () => keycloak.logout({ redirectUri: `${window.location.origin}/lineup` }),
   };
+
+  if (open) return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 
   if (!initialized) return null;
 
