@@ -2,6 +2,7 @@ import { useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { SlotWithLesson, SLOT_TYPE_LABELS, TRANSITION_LABELS, SlotType, TransitionType, LESSON_SLOT_TYPES } from "@/types";
 import { partTitle } from "@/lib/part-title";
+import { songCode, songOldContent } from "@/lib/song";
 
 export const COLS = [
   { key: "time",     label: "שעות",       en: "Time",       cls: "sticky end-0 z-10", minWidth: 96,  sep: false },
@@ -220,6 +221,10 @@ export function contentText(slot: SlotWithLesson): { main: string; sub: string }
     const src = slot.studyMaterialSource;
     const extra = sourceSubline(src?.bookVolume, src?.bookPage);
     return { main: leaf || slot.label || "", sub: [parent, extra].filter(Boolean).join(" · ") };
+  }
+  if (slot.slotType === "song") {
+    const old = songOldContent(slot);
+    return { main: songCode(slot), sub: old ? `בתוכן הישן: ${old}` : "" };
   }
   if (slot.narratorScript) return { main: slot.narratorScript, sub: "" };
   if (slot.lesson?.sourceRef) {

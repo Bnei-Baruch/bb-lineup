@@ -15,6 +15,7 @@ import { LESSON_SLOT_TYPES, SlotWithLesson } from "@/types";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
 import { timecodeToSeconds } from "@/lib/timecodes";
 import { parseKmUid } from "@/lib/km-client";
+import { songCode } from "@/lib/song";
 
 // ─── Inputs ──────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,8 @@ export interface CheckSlot {
   slotType: string;
   label: string | null;
   mediaCode: string | null;
+  /** Songs only: old content text, read when the code is empty. */
+  narratorScript?: string | null;
   startTimecode?: string | null;
   endTimecode?: string | null;
   lesson: {
@@ -337,7 +340,7 @@ function substringDistance(needle: string, hay: string): number {
 
 function checkSong(slot: CheckSlot, clips: PdClip[] | null): SlotCheck {
   const base = { slotId: slot.id, kind: "song" as const, shidur: { state: "unavailable" as ShidurState } };
-  const mc = slot.mediaCode?.trim();
+  const mc = songCode(slot);
   if (!mc) {
     return { ...base, state: "no_media_code", detail: "קוד מדיה חסר — לא ניתן לאמת את השיר", playdeck: { state: "unavailable" } };
   }

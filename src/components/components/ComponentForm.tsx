@@ -17,6 +17,7 @@ import {
 import { Loader2 } from "lucide-react";
 import { formatDurationSec, parseDurationToSec } from "@/lib/time";
 import { LineupLinkPicker } from "@/components/lineup/LineupLinkPicker";
+import { songCode } from "@/lib/song";
 
 interface ComponentFormProps {
   component?: Record<string, unknown> | null;
@@ -39,7 +40,9 @@ export function ComponentForm({ component, open, onClose }: ComponentFormProps) 
     defaultLineupLink: (component?.defaultLineupLink as string) ?? "",
     defaultSlidesLink: (component?.defaultSlidesLink as string) ?? "",
     defaultTransitionType: (component?.defaultTransitionType as string) ?? "",
-    defaultMediaCode: (component?.defaultMediaCode as string) ?? "",
+    defaultMediaCode: component?.slotType === "song"
+      ? songCode({ mediaCode: component.defaultMediaCode as string | null, narratorScript: component.defaultNarratorScript as string | null })
+      : (component?.defaultMediaCode as string) ?? "",
     defaultLanguage: (component?.defaultLanguage as string) ?? "",
     defaultHasSubtitles: (component?.defaultHasSubtitles as boolean) ?? false,
     defaultHasWorkshopQuestions: (component?.defaultHasWorkshopQuestions as boolean) ?? false,
@@ -60,7 +63,7 @@ export function ComponentForm({ component, open, onClose }: ComponentFormProps) 
         sortOrder: parseInt(form.sortOrder) || 0,
         defaultLabel: form.defaultLabel || null,
         defaultDurationSec: (() => { const s = parseDurationToSec(form.defaultDurationSec); return s != null ? s : (parseInt(form.defaultDurationSec) * 60 || null); })(),
-        defaultNarratorScript: form.defaultNarratorScript || null,
+        defaultNarratorScript: form.slotType === "song" ? null : form.defaultNarratorScript || null,
         defaultLineupLink: form.defaultLineupLink || null,
         defaultSlidesLink: form.defaultSlidesLink || null,
         defaultTransitionType: form.defaultTransitionType || null,
@@ -152,10 +155,10 @@ export function ComponentForm({ component, open, onClose }: ComponentFormProps) 
             </div>
           )}
 
-          <div className="space-y-1.5">
+          {form.slotType !== "song" && <div className="space-y-1.5">
             <Label>{isNarrator ? "טקסט קריין ברירת מחדל" : "תוכן ברירת מחדל"}</Label>
             <Textarea rows={3} value={form.defaultNarratorScript} onChange={(e) => set("defaultNarratorScript", e.target.value)} />
-          </div>
+          </div>}
 
           {isNarrator && (
             <div className="space-y-1.5">
