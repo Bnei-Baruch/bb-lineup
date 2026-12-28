@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
-import { toWeekStart, parseWeekParam, DAY_NAMES, formatDate, dayDate, timeOfDayLabel } from "@/lib/dates";
+import { toWeekStart, parseWeekParam, DAY_NAMES, formatDate, dayDate, isoDay, timeOfDayLabel } from "@/lib/dates";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
 import { fetchTemplates, templateLabel } from "@/lib/kli-client";
+import { isMorningSession } from "@/lib/message-rules";
+import { dayMessages } from "@/lib/messages";
 import { DayView } from "@/components/lineup/DayView";
 import { SessionTabs } from "@/components/lineup/SessionTabs";
 import { AdminOnly } from "@/components/providers/AdminOnly";
@@ -142,6 +144,12 @@ export default async function DayViewPage({
   const date = dayDate(ws, dow);
   const dayLabel = `ליינאפ שיעור ${timeOfDayLabel(dayData.broadcastStartTime).he} — ${DAY_NAMES[dow]}, ${formatDate(date)}`;
 
+  // Closing messages belong to the morning lesson. The lineup must open even if they can't be read.
+  const messagesDate = isMorningSession(0, dayData.broadcastStartTime) ? isoDay(date) : null;
+  const messages = messagesDate
+    ? await dayMessages(messagesDate).catch((e) => { console.error("[messages]", e); return []; })
+    : [];
+
   const serialized: DayWithSlots = JSON.parse(JSON.stringify({
     ...dayData,
     sessionIndex: 0,
@@ -196,7 +204,7 @@ export default async function DayViewPage({
         </div>
       </div>
 
-      <DayView day={serialized} dayLabel={dayLabel} contentCutoffIndex={contentCutoffIndex} />
+      <DayView day={serialized} dayLabel={dayLabel} contentCutoffIndex={contentCutoffIndex} messagesDate={messagesDate} messages={messages} />
     </div>
   );
 }

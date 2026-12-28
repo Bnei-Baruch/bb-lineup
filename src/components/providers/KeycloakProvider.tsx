@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import keycloak from "@/lib/keycloak";
 import { Button } from "@/components/ui/button";
 
@@ -10,6 +11,8 @@ interface AuthState {
   isAdmin: boolean;
   /** may mark the weekly review: realm role `lineup_reviewer` or `lineup_admin` */
   canReview: boolean;
+  /** may edit the closing messages and slides: realm role `lineup_messages` or `lineup_admin` */
+  canEditMessages: boolean;
   userName: string | null;
   login: () => void;
   logout: () => void;
@@ -20,10 +23,14 @@ const AuthContext = createContext<AuthState>({
   authenticated: false,
   isAdmin: false,
   canReview: false,
+  canEditMessages: false,
   userName: null,
   login: () => {},
   logout: () => {},
 });
+
+// Display screens that open without signing in: the narrator's messages and the slides. They only read.
+const OPEN_PAGES = ["/narrator", "/slides/today"];
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -49,14 +56,21 @@ function deriveCanReview(): boolean {
   return roles.includes("lineup_reviewer") || roles.includes("lineup_admin");
 }
 
+function deriveCanEditMessages(): boolean {
+  const parsed = keycloak.tokenParsed as { realm_access?: { roles?: string[] } } | undefined;
+  const roles = parsed?.realm_access?.roles ?? [];
+  return roles.includes("lineup_messages") || roles.includes("lineup_admin");
+}
+
 export function KeycloakProvider({ children }: { children: React.ReactNode }) {
   const [initialized, setInitialized] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const initStarted = useRef(false);
+  const open = OPEN_PAGES.includes(usePathname());
 
   useEffect(() => {
     // Guard against React StrictMode's double-invoke in dev — keycloak-js throws if init() runs twice.
-    if (initStarted.current) return;
+    if (open || initStarted.current) return;
     initStarted.current = true;
 
     keycloak.onTokenExpired = () => {
@@ -80,17 +94,20 @@ export function KeycloakProvider({ children }: { children: React.ReactNode }) {
         setInitialized(true);
       })
       .catch(() => setInitialized(true));
-  }, []);
+  }, [open]);
 
   const value: AuthState = {
     initialized,
     authenticated,
     isAdmin: authenticated && deriveIsAdmin(),
     canReview: authenticated && deriveCanReview(),
+    canEditMessages: authenticated && deriveCanEditMessages(),
     userName: authenticated ? deriveUserName() : null,
     login: () => keycloak.login({ redirectUri: window.location.href }),
     logout: () => keycloak.logout({ redirectUri: `${window.location.origin}/lineup` }),
   };
+
+  if (open) return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 
   if (!initialized) return null;
 
