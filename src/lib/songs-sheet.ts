@@ -47,7 +47,8 @@ export function parseSongSheet(csv: string): SongDay[] {
  * Fills the morning broadcast's song slots from the playlist: the first song slot of a day is
  * "בוקר – אמצע" (after "שיר ביחד"), the last is "בוקר – סוף" (before the closing). The song name goes
  * in the slot's mediaCode, as the existing lineups do. Overwrites what is there; days without a lineup
- * are reported, not created.
+ * are reported, not created. An old content text on the song (narratorScript) is cleared with it, so the
+ * table cannot go on naming another song.
  */
 export async function applySongSheet(prisma: PrismaClient, days: SongDay[]) {
   const byDate = new Map(days.map((d) => [d.date, d]));
@@ -73,8 +74,8 @@ export async function applySongSheet(prisma: PrismaClient, days: SongDay[]) {
       if (songs.length > 1) targets.push([songs[songs.length - 1], row.end]);
       for (const [slot, name] of targets) {
         if (!name) continue;
-        if (slot.mediaCode === name) { unchanged++; continue; }
-        await prisma.lineupSlot.update({ where: { id: slot.id }, data: { mediaCode: name } });
+        if (slot.mediaCode === name && !slot.narratorScript) { unchanged++; continue; }
+        await prisma.lineupSlot.update({ where: { id: slot.id }, data: { mediaCode: name, narratorScript: null } });
         updated++;
       }
     }

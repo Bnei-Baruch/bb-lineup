@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SlotWithLesson, LESSON_SLOT_TYPES, TemplateItemV2 } from "@/types";
 import { timecodeToSeconds } from "@/lib/timecodes";
+import { songCode } from "@/lib/song";
 
 // Real facilitated-discussion slot types whose duration is genuinely unpredictable until
 // broadcast - mirrors the same list the original template migration used (src/types' consumers).
@@ -99,9 +100,9 @@ function slotsToTemplate(slots: SlotWithLesson[], dayOfWeek: number): TemplateIt
         label: s.label ?? undefined,
         durationSec,
         ...(hasTimecodes && { startTimecode: s.startTimecode!, endTimecode: s.endTimecode! }),
-        narratorScript: s.narratorScript ?? undefined,
+        narratorScript: s.slotType === "song" ? undefined : (s.narratorScript ?? undefined),
         transitionType: s.transitionType ?? undefined,
-        mediaCode: s.mediaCode ?? undefined,
+        mediaCode: (s.slotType === "song" ? songCode(s) || undefined : s.mediaCode) ?? undefined,
         language: s.language ?? undefined,
         hasSubtitles: s.hasSubtitles ?? undefined,
         hasWorkshopQuestions: s.hasWorkshopQuestions ?? undefined,
