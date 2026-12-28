@@ -10,6 +10,7 @@ import { GripVertical, Pencil, Trash2 } from "lucide-react";
 import { formatDate } from "@/lib/dates";
 import { parseCustomLinks } from "@/lib/custom-links";
 import { partTitle } from "@/lib/part-title";
+import { songCode, songOldContent } from "@/lib/song";
 
 function slotDuration(slot: SlotWithLesson): number {
   if (LESSON_SLOT_TYPES.includes(slot.slotType) && slot.lesson) {
@@ -229,8 +230,17 @@ export function SlotCard({ slot, clockTime, isActive, readOnly, onEdit, onDelete
             )}
             {slot.openingWords && <p><span className="text-foreground/60">פתיחה:</span> {slot.openingWords}</p>}
             {slot.closingWords && <p><span className="text-foreground/60">סיום:</span> {slot.closingWords}</p>}
-            {slot.narratorScript && <p>{slot.narratorScript}</p>}
-            {slot.mediaCode && <p className="text-pink-600">{slot.mediaCode}</p>}
+            {slot.slotType === "song" ? (
+              <>
+                {songCode(slot) && <p className="text-pink-600">{songCode(slot)}</p>}
+                {songOldContent(slot) && <p className="text-amber-700">בתוכן הישן: {songOldContent(slot)}</p>}
+              </>
+            ) : (
+              <>
+                {slot.narratorScript && <p>{slot.narratorScript}</p>}
+                {slot.mediaCode && <p className="text-pink-600">{slot.mediaCode}</p>}
+              </>
+            )}
             {slot.groupLeader && <p className="text-green-700">{slot.groupLeader}</p>}
             {slot.likutimName && (
               slot.likutimLink

@@ -13,6 +13,7 @@ import { Loader2, Plus, X } from "lucide-react";
 import { formatDurationSec, parseDurationToSec } from "@/lib/time";
 import { itemLabel } from "./slot-table-shared";
 import { LineupLinkPicker } from "./LineupLinkPicker";
+import { songCode, songOldContent } from "@/lib/song";
 import { CustomLink, parseCustomLinks, stringifyCustomLinks } from "@/lib/custom-links";
 
 interface SlotEditorProps {
@@ -73,18 +74,19 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
   }, []);
 
   function initForm(s: Partial<SlotWithLesson>) {
+    const isSong = s.slotType === "song"; // a song has only its code, no content text
     return {
       label: s.label ?? "",
       durationMin: s.durationSec ? formatDurationSec(s.durationSec) : "",
       notes: s.notes ?? "",
-      narratorScript: s.narratorScript ?? "",
+      narratorScript: isSong ? "" : (s.narratorScript ?? ""),
       transitionType: s.transitionType ?? "",
       studyMaterialLink: s.studyMaterialLink ?? "",
       studyMaterialSourceRef: s.studyMaterialSourceRef ?? "",
       studyMaterialSourceId: s.studyMaterialSourceId ?? "",
       lineupLink: s.lineupLink ?? "",
       slidesLink: s.slidesLink ?? "",
-      mediaCode: s.mediaCode ?? "",
+      mediaCode: isSong ? songCode(s) : (s.mediaCode ?? ""),
       recordedLessonLink: s.recordedLessonLink ?? "",
       startTimecode: s.startTimecode ?? "",
       endTimecode: s.endTimecode ?? "",
@@ -248,6 +250,7 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
   const hasDuration = !hasRecording && t !== "part_header";
   const isLiveContent = ["building_spiritual_society", "study_between_friends", "management"].includes(t);
   const isArticle = t === "article_reading";
+  const oldSongContent = t === "song" ? songOldContent(slot) : "";
 
   return (
     <>
@@ -302,8 +305,8 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
               </Field>
             )}
 
-            {/* Content / narrator script — shown for all types */}
-            <Field label={hasNarrator ? "תוכן / טקסט קריין" : "תוכן"}>
+            {/* Content / narrator script — shown for all types but songs, which have only a code */}
+            {t !== "song" && <Field label={hasNarrator ? "תוכן / טקסט קריין" : "תוכן"}>
               <Textarea rows={hasNarrator ? 6 : 3} value={form.narratorScript} onChange={(e) => set("narratorScript", e.target.value)} />
               {hasNarrator && slot.id && (
                 <div className="mt-1 flex items-center gap-2">
@@ -313,7 +316,7 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
                   {introError && <span className="text-xs text-red-600">{introError}</span>}
                 </div>
               )}
-            </Field>
+            </Field>}
 
             {/* Transition type */}
             {hasTransition && (
@@ -392,6 +395,9 @@ export function SlotEditor({ slot, allSlots = [], open, onClose, onSave }: SlotE
             {hasMedia && (
               <Field label="קוד מדיה / ניתוב">
                 <Input value={form.mediaCode} onChange={(e) => set("mediaCode", e.target.value)} dir="ltr" placeholder="404_Acapella_Kave el ha shem" />
+                {oldSongContent && (
+                  <p className="text-xs text-amber-700">בתוכן הישן רשום: {oldSongContent}. אחרי שמירה יישאר רק הקוד.</p>
+                )}
               </Field>
             )}
 

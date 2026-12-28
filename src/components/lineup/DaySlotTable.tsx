@@ -214,8 +214,11 @@ function SlotRow({ slot, clockTime, endTime, isChild, canNest, altBg, onRowClick
         ) : (
           <EditableCell
             value={contentText(slot).main}
-            onSave={(v) => onInlineEdit({ narratorScript: v || null })}
+            onSave={(v) => onInlineEdit(slot.slotType === "song" ? { mediaCode: v.trim() || null, narratorScript: null } : { narratorScript: v || null })}
           />
+        )}
+        {slot.slotType === "song" && contentText(slot).sub && (
+          <span className="block text-[10px] text-amber-700 mt-0.5">{contentText(slot).sub}</span>
         )}
         {slot.lesson?.recordingDate && (
           <span className="block text-[10px] text-muted-foreground tabular-nums mt-0.5">
