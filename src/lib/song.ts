@@ -8,7 +8,7 @@ interface SongFields { mediaCode?: string | null; narratorScript?: string | null
 
 /** Letters and digits only, so "010 – Lev tahor" and "010 - Lev Tahor" count as the same song. */
 const same = (a: string, b: string) => {
-  const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const key = (s: string) => s.toLowerCase().replace(new RegExp("[^\\p{L}\\p{N}]+", "gu"), "");
   return key(a) === key(b);
 };
 
