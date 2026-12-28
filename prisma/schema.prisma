@@ -472,6 +472,7 @@ model LineupMessage {
   startDate  String   // YYYY-MM-DD, inclusive
   endDate    String   // YYYY-MM-DD, inclusive
   skipDates  String   @default("[]") // JSON YYYY-MM-DD[]
+  lessons    String   @default("[\"morning\"]") // JSON Lesson[] (src/lib/message-rules.ts)
   sortOrder  Int      @default(0)
   updatedBy  String?
   createdAt  DateTime @default(now())
@@ -480,10 +481,15 @@ model LineupMessage {
   @@index([endDate])
 }
 
-// One day's own order of the closing messages. A day without a row follows LineupMessage.sortOrder.
+// One lesson's own order of the closing messages on one day, and those hidden from it.
+// No row, or empty ids, means the general order (LineupMessage.sortOrder).
 model LineupMessageOrder {
-  date      String   @id // YYYY-MM-DD
-  ids       String   // JSON LineupMessage ids, first to last
+  date      String // YYYY-MM-DD
+  lesson    String
+  ids       String // JSON LineupMessage ids, first to last
+  hidden    String   @default("[]") // JSON LineupMessage ids
   updatedBy String?
   updatedAt DateTime @updatedAt
+
+  @@id([date, lesson])
 }

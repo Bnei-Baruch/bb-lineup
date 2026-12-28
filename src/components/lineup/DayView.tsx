@@ -17,7 +17,7 @@ import {
 import { parseCustomLinks } from "@/lib/custom-links";
 import { partTitle } from "@/lib/part-title";
 import { isClosingItem, slideUrl, CLOSING_ITEM } from "@/lib/message-rules";
-import type { DayMessage } from "@/types/messages";
+import type { DayMessage, Lesson } from "@/types/messages";
 import { useDayMessages } from "@/components/messages/useDayMessages";
 import { DayOrderDialog } from "@/components/messages/DayOrderDialog";
 import { MediaCheckBanner, MediaCheckBadge, useMediaCheck } from "./MediaCheck";
@@ -35,6 +35,7 @@ interface DayViewProps {
   contentCutoffIndex?: number | null;
   /** the day whose closing messages show here; null when this isn't the morning lesson */
   messagesDate?: string | null;
+  messagesLesson?: Lesson | null;
   messages?: DayMessage[];
 }
 
@@ -71,7 +72,7 @@ function ClosingMessages({ slot, messages }: { slot: SlotWithLesson; messages: D
   );
 }
 
-export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentCutoffIndex, messagesDate = null, messages = [] }: DayViewProps) {
+export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentCutoffIndex, messagesDate = null, messagesLesson = null, messages = [] }: DayViewProps) {
   const router = useRouter();
   const { isAdmin, canEditMessages } = useAuth();
   const activeRowRef = useRef<HTMLTableRowElement | null>(null);
@@ -148,11 +149,11 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
 
   // Pre-lesson media check (PlayDeck files + shidur playlists vs. this day's lineup) — today only.
   const mediaCheck = useMediaCheck(day.id);
-  // Messages and slides entered on /messages take the place of the closing item's Google links.
-  // A day with none keeps the links.
+  // Messages and slides entered on /messages take the place of the closing item's Google links,
+  // also on a day with none.
   const [messagesVersion, setMessagesVersion] = useState(0);
   const [ordering, setOrdering] = useState(false);
-  const closingMessages = useDayMessages(messagesDate, messages, messagesVersion);
+  const closingMessages = useDayMessages(messagesDate, messages, messagesVersion, messagesLesson ?? "morning");
   const closingItemId = messagesDate ? day.slots.find(isClosingItem)?.id ?? null : null;
   const closingSlotId = closingMessages.length > 0 ? closingItemId : null;
 
@@ -701,17 +702,17 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
                               סדר ההודעות
                             </button>
                           )}
-                          {slot.id === closingSlotId && <TableLink href={`/narrator?date=${messagesDate}`} label="הודעות קריין" />}
+                          {slot.id === closingSlotId && <TableLink href={`/narrator?date=${messagesDate}&lesson=${messagesLesson}`} label="הודעות קריין" />}
                           {slot.id === closingSlotId && closingMessages.map((m) => m.slideFile && (
                             <TableLink key={m.id} href={slideUrl(m.slideFile)} label={`שקופית: ${m.title}`} />
                           ))}
-                          {slot.id !== closingSlotId && slot.lineupLink && (
+                          {slot.id !== closingItemId && slot.lineupLink && (
                             <TableLink
                               href={slot.lineupLink}
                               label={slot.component?.name === CLOSING_ITEM ? "הודעות קריין" : "ליינאפ"}
                             />
                           )}
-                          {slot.id !== closingSlotId && slot.slidesLink && (
+                          {slot.id !== closingItemId && slot.slidesLink && (
                             <TableLink href={slot.slidesLink} label="שקופיות" />
                           )}
                           {slot.studyMaterialLink && (
@@ -812,8 +813,8 @@ export function DayView({ day, dayLabel, enDayLabel, contentStartIndex, contentC
           </table>
         </div>
       </div>
-      {ordering && messagesDate && (
-        <DayOrderDialog date={messagesDate} onClose={() => setOrdering(false)} onSaved={() => setMessagesVersion((v) => v + 1)} />
+      {ordering && messagesDate && messagesLesson && (
+        <DayOrderDialog date={messagesDate} lesson={messagesLesson} onClose={() => setOrdering(false)} onSaved={() => setMessagesVersion((v) => v + 1)} />
       )}
     </div>
   );

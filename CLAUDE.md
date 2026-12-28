@@ -78,7 +78,7 @@ A replacement that resets approvals on a day that had marks (and has not aired y
 
 ### Closing messages and slides (`/messages`)
 
-Messages for the narrator, each with an optional uploaded slide, chosen weekdays and a date range (`LineupMessage`). They are matched by date when the morning session's day view is shown (`src/lib/message-rules.ts`, `src/lib/messages.ts`) and never copied into slots, so an edit shows up on days that are already built. They replace the content and Google links of the first "הודעות לסיום" slot; a day with no messages keeps the links. `/slides/today` is a fixed address with the next morning lesson's slides, full screen.
+Messages for the narrator, each with an optional uploaded slide, chosen weekdays and a date range (`LineupMessage`). Each is shown in the lessons chosen for it (morning, noon, evening; the recorded Zohar lesson is left out; the day's lessons come from events.kli.one, `src/lib/lesson-calendar.ts`). They are matched by date and lesson when a session's day view is shown (`src/lib/message-rules.ts`, `src/lib/messages.ts`) and never copied into slots, so an edit shows up on days that are already built. They replace the content of the first "הודעות לסיום" slot; its Google links are not shown in the day view, even on a day with no messages. `/slides/today` is a fixed address with the next morning lesson's slides, full screen.
 
 Editing needs Keycloak realm role `lineup_messages` or `lineup_admin`. Unlike the other routes, the write routes here verify the person's Keycloak token on the server (`src/lib/server-auth.ts`). Pictures are saved outside the app, in `../lineup-slides` or `LINEUP_SLIDES_DIR`; include that folder in backups.
 

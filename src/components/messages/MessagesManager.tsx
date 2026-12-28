@@ -6,12 +6,13 @@ import { AlertTriangle, ArrowDown, ArrowUp, Image as ImageIcon, Pencil, Plus, Tr
 import { useAuth } from "@/components/providers/KeycloakProvider";
 import { authHeaders } from "@/lib/keycloak-token";
 import { DAY_NAMES, isoDay, todayInIsrael } from "@/lib/dates";
-import { appliesOn, CLOSING_ITEM, slideUrl, type MessageInput } from "@/lib/message-rules";
-import type { CalendarDay, MessageDto } from "@/types/messages";
+import { appliesOn, CLOSING_ITEM, LESSONS, LESSON_NAMES, slideUrl, type MessageInput } from "@/lib/message-rules";
+import type { CalendarDay, Lesson, MessageDto } from "@/types/messages";
 import { Button } from "@/components/ui/button";
 import { MessageForm } from "./MessageForm";
 
 const DAY_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
+const lessonsText = (l: Lesson[]) => (l.length === LESSONS.length ? "כל השיעורים" : l.map((x) => LESSON_NAMES[x]).join(", "));
 const short = (date: string) => { const [, m, d] = date.split("-").map(Number); return `${d}.${m}`; };
 const daysText = (days: number[]) => (days.length === 7 ? "כל יום" : days.map((d) => DAY_LETTERS[d]).join(", "));
 
@@ -90,8 +91,8 @@ export function MessagesManager() {
     load();
   }
 
-  const empty: MessageInput = { title: "", text: "", slideFile: null, daysOfWeek: [], startDate: today, endDate: today, skipDates: [] };
-  const missing = days.filter((d) => d.lineup === "missing" && d.messages.length > 0);
+  const empty: MessageInput = { title: "", text: "", slideFile: null, daysOfWeek: [], startDate: today, endDate: today, skipDates: [], lessons: ["morning"] };
+  const missing = days.filter((d) => d.lineup === "missing" && d.messages.some((m) => m.lessons.includes("morning")));
 
   function row(m: MessageDto, i: number, list: MessageDto[]) {
     if (editing === m.id) {
@@ -111,7 +112,7 @@ export function MessagesManager() {
         <div className="min-w-0 flex-1">
           <div className="font-medium">{m.title}</div>
           <div className="text-xs text-muted-foreground tabular-nums">
-            {daysText(m.daysOfWeek)} · {m.startDate === m.endDate ? short(m.startDate) : `${short(m.startDate)} עד ${short(m.endDate)}`}
+            {lessonsText(m.lessons)} · {daysText(m.daysOfWeek)} · {m.startDate === m.endDate ? short(m.startDate) : `${short(m.startDate)} עד ${short(m.endDate)}`}
             {m.skipDates.length > 0 && ` · לא ב־${m.skipDates.map(short).join(", ")}`}
           </div>
           <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{m.text || "בלי טקסט לקריין"}</p>
@@ -133,7 +134,7 @@ export function MessagesManager() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold">הודעות ושקופיות</h1>
-          <p className="text-sm text-muted-foreground">{`מופיעות לבד ב"${CLOSING_ITEM}" בשיעור הבוקר, לפי היום והתאריך`}</p>
+          <p className="text-sm text-muted-foreground">{`מופיעות לבד ב"${CLOSING_ITEM}" של כל שיעור שנבחר, לפי היום והתאריך`}</p>
         </div>
         <div className="flex items-center gap-2">
           <Link href="/narrator" target="_blank" className="text-sm text-blue-600 hover:underline">דף הקריין</Link>
@@ -154,7 +155,7 @@ export function MessagesManager() {
         <section className="space-y-2">
           {editing === "new" && <MessageForm initial={empty} sampleDate={today} onSave={(v) => save(null, v)} onCancel={() => setEditing(null)} />}
           {messages === null && !error && <p className="text-sm text-muted-foreground">טוען...</p>}
-          {messages !== null && current.length === 0 && editing !== "new" && <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">עוד אין הודעות. ביום בלי הודעות נשארים הקישורים הרגילים לגוגל.</p>}
+          {messages !== null && current.length === 0 && editing !== "new" && <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">עוד אין הודעות.</p>}
           <ul className="space-y-2">{current.map(row)}</ul>
           {ended.length > 0 && (
             <div className="pt-2">
@@ -175,11 +176,12 @@ export function MessagesManager() {
                   {d.messages.map((m) => (
                     <span key={m.id} className="flex items-center gap-1">
                       <span className="truncate">{m.title}</span>
+                      {m.lessons.join() !== "morning" && <span className="shrink-0 text-xs text-muted-foreground">({lessonsText(m.lessons)})</span>}
                       {m.hasSlide && <ImageIcon className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="עם שקופית" />}
                     </span>
                   ))}
                 </span>
-                {d.lineup === "missing" && d.messages.length > 0 && <AlertTriangle className="h-4 w-4 shrink-0 text-orange-600" aria-label={`אין "${CLOSING_ITEM}" ביום הזה`} />}
+                {d.lineup === "missing" && d.messages.some((m) => m.lessons.includes("morning")) && <AlertTriangle className="h-4 w-4 shrink-0 text-orange-600" aria-label={`אין "${CLOSING_ITEM}" ביום הזה`} />}
               </li>
             ))}
           </ul>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ImagePlus, X } from "lucide-react";
 import { authHeaders } from "@/lib/keycloak-token";
 import { DAY_NAMES } from "@/lib/dates";
-import { DATE_TOKEN, DAY_TOKEN, fillDate, parseMessageInput, slideUrl, type MessageInput } from "@/lib/message-rules";
+import { DATE_TOKEN, DAY_TOKEN, LESSONS, LESSON_NAMES, fillDate, parseMessageInput, slideUrl, type MessageInput } from "@/lib/message-rules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -105,6 +105,25 @@ export function MessageForm({ initial, sampleDate, onSave, onCancel }: {
           <p className="whitespace-pre-wrap rounded bg-muted px-2 py-1 text-xs text-muted-foreground">כך זה ייראה: {fillDate(form.text, sampleDate)}</p>
         )}
       </div>
+
+      <fieldset className="space-y-1">
+        <legend className="text-sm font-medium">באילו שיעורים</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {LESSONS.map((l) => {
+            const on = form.lessons.includes(l);
+            return (
+              <button key={l} type="button" aria-pressed={on}
+                onClick={() => set("lessons", on ? form.lessons.filter((x) => x !== l) : LESSONS.filter((x) => x === l || form.lessons.includes(x)))}
+                className={`rounded-md border px-3 py-1.5 text-sm ${on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent"}`}>
+                {LESSON_NAMES[l]}
+              </button>
+            );
+          })}
+          <Button type="button" variant="ghost" size="sm" onClick={() => set("lessons", form.lessons.length === LESSONS.length ? [] : [...LESSONS])}>
+            {form.lessons.length === LESSONS.length ? "נקה" : "כל השיעורים"}
+          </Button>
+        </div>
+      </fieldset>
 
       <fieldset className="space-y-1">
         <legend className="text-sm font-medium">ימים בשבוע</legend>
