@@ -440,6 +440,22 @@ model LineupChange {
   @@index([dayId])
 }
 
+// A censorship / technical check remembered on the recording (src/lib/recording-check.ts), for any day that plays it.
+model RecordingCheck {
+  id        String   @id @default(cuid())
+  recording String   // "km:<uid>", a video link, or "lesson:<id>"
+  kind      String   // censorship | technical ("backfill" marks that old marks were copied)
+  fromSec   Int
+  toSec     Int      // 1000000 = to the end
+  status    String?
+  checked   Boolean?
+  note      String?
+  markedBy  String
+  markedAt  DateTime @default(now())
+
+  @@unique([recording, kind, fromSec, toSec])
+}
+
 // Replacements waiting to be mailed to the approvers (src/lib/review-mail.ts). Deleted once sent.
 model ReviewMail {
   id        String    @id @default(cuid())

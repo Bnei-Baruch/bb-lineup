@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { slotWithLessonInclude } from "@/lib/slot-includes";
 import { slotEffectiveDuration } from "@/lib/slot-duration";
 import { queueReviewMail, itemKey, type MailItem } from "@/lib/review-mail";
+import { inheritedCheck, loadChecks, removeChecks, saveChecks, slotRecording, type CheckKind, type Recording } from "@/lib/recording-check";
 import { fetchTemplates, templateLabel } from "@/lib/kli-client";
 import { addSecondsToTime, timecodeToSeconds } from "@/lib/timecodes";
 import { timeToSeconds } from "@/lib/day-budget";
@@ -298,6 +299,23 @@ export async function syncLineupReview(lineupId: string): Promise<void> {
   await syncDayReviewSafe(...days.map((d) => d.id));
 }
 
+/** The recordings a part plays. Empty when one of them has no lesson, so no earlier check can cover the part. */
+function partRecordings(list: DaySlot[] | undefined): Recording[] {
+  const found = (list ?? []).filter((s) => RECORDED_TYPES.includes(s.slotType)).map(slotRecording);
+  return found.every(Boolean) ? (found as Recording[]) : [];
+}
+
+/** One time: copy the censorship / technical marks that already exist onto their recordings. */
+export async function backfillRecordingChecks(): Promise<void> {
+  if (await prisma.recordingCheck.findFirst({ where: { kind: "backfill" } })) return;
+  const marks = await prisma.reviewMark.findMany({ where: { kind: { in: ["censorship", "technical"] } }, orderBy: { markedAt: "asc" } });
+  for (const m of marks) {
+    const recordings = partRecordings(partitionSlots(await loadDaySlots(m.dayId)).get(m.part));
+    await saveChecks(recordings, m.kind as CheckKind, { status: m.status, checked: m.checked, note: m.note }, m.markedBy, m.markedAt);
+  }
+  await prisma.recordingCheck.create({ data: { recording: "-", kind: "backfill", fromSec: 0, toSec: 0, markedBy: "system" } });
+}
+
 // ─── Loading a week for the review table ─────────────────────────────────────
 
 function markView(m: { status: string | null; checked: boolean | null; note: string | null; markedBy: string; markedAt: Date; stale: boolean } | undefined): ReviewMarkView | null {
@@ -335,6 +353,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
   const articleSrcIds = Array.from(new Set(days.flatMap((d) => d.slots.filter((x) => x.slotType === "article_reading").map((x) => srcIdOf(x.studyMaterialLink)).filter(Boolean) as string[])));
   const articleSources = articleSrcIds.length ? await prisma.articleSource.findMany({ where: { id: { in: articleSrcIds } }, select: { id: true, bookPage: true } }) : [];
   const articlePageById = new Map(articleSources.map((a) => [a.id, a.bookPage]));
+  const checks = await loadChecks(days.flatMap((d) => d.slots.map(slotRecording).filter((r): r is Recording => r !== null)));
 
   const columns: ReviewColumn[] = COLUMN_DEFS.map((def) => {
     const day = days.find((d) => d.dayOfWeek === def.dayOfWeek && d.sessionIndex === def.sessionIndex);
@@ -361,6 +380,13 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
     const parts = partitionSlots(slots);
     const dayMarks = marks.filter((m) => m.dayId === day.id);
     const mark = (kind: ReviewKind, part = 0) => markView(dayMarks.find((m) => m.kind === kind && m.part === part));
+    // censorship / technical: the day's own mark, unless the recording has a newer check (or the day has none)
+    const checkMark = (kind: CheckKind, part: number): ReviewMarkView | null => {
+      const own = dayMarks.find((m) => m.kind === kind && m.part === part);
+      const earlier = inheritedCheck(checks, partRecordings(parts.get(part)), kind);
+      if (earlier && (!own || earlier.markedAt > own.markedAt)) return { ...markView({ ...earlier, stale: false })!, inherited: true };
+      return markView(own);
+    };
     const partTitleOf = (list: DaySlot[] | undefined) => {
       const header = list?.find((s) => s.slotType === "part_header");
       return header?.partType ? templateLabel(templates, header.partType) : null;
@@ -405,8 +431,8 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
           video: videoPage(rec ?? art, lesson),
           transcript: lesson?.transcriptionLink ?? null,
         },
-        censorship: mark("censorship", 1),
-        technical: mark("technical", 1),
+        censorship: checkMark("censorship", 1),
+        technical: checkMark("technical", 1),
       };
     }
 
@@ -439,7 +465,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
           recordedCount: recSecs.length,
           segments: usedSegments(recs),
           links: { video: videoPage(recs[0], lesson), transcript: lesson?.transcriptionLink ?? null },
-          censorship: mark("censorship", n),
+          censorship: checkMark("censorship", n),
         };
       });
 
@@ -535,7 +561,10 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
     data = checked ? { status: null, checked: true, note } : null;
   }
 
+  const recordings = kind === "content" ? [] : partRecordings(partitionSlots(await loadDaySlots(dayId)).get(part));
+
   if (!data) {
+    if (kind !== "content") await removeChecks(recordings, kind);
     // A stale content row carries the "lesson changed, check again" message: only a new approval/rejection replaces it.
     if (existing?.stale && kind === "content") return markView(existing);
     if (existing) await prisma.reviewMark.delete({ where });
@@ -547,6 +576,7 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
     create: { dayId, kind, part, ...data, markedBy, fingerprint: fp?.fingerprint ?? null },
     update: { ...data, markedBy, markedAt: new Date(), fingerprint: fp?.fingerprint ?? null, stale: false },
   });
+  if (kind !== "content") await saveChecks(recordings, kind, data, markedBy, row.markedAt);
   if (kind === "content" && data.status === "approved") {
     await prisma.lineupChange.updateMany({ where: { dayId, clearedAt: null, id: { in: input.seenChangeIds ?? [] } }, data: { clearedAt: new Date() } });
   }

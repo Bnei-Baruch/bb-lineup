@@ -27,6 +27,8 @@ export interface ReviewMarkView {
   markedBy: string;
   markedAt: string; // ISO
   stale: boolean;
+  /** censorship / technical: taken from an earlier check of the same recording */
+  inherited?: boolean;
 }
 
 export interface ReviewChangeView {
