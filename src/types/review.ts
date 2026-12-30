@@ -84,6 +84,11 @@ export interface ReviewPartN {
   censorship: ReviewMarkView | null;
 }
 
+export interface ReviewApproval {
+  part: number; // 1, 2, ...
+  mark: ReviewMarkView | null;
+}
+
 export interface ReviewColumn {
   key: string; // `${dayOfWeek}-${sessionIndex}`
   dayId: string | null;
@@ -92,7 +97,7 @@ export interface ReviewColumn {
   title: string; // "ראשון", "שבת בוקר", ...
   date: string; // DD.MM.YYYY
   prepared: boolean; // has any slots
-  content: ReviewMarkView | null;
+  approvals: ReviewApproval[]; // one per reviewed part, in order
   part1: ReviewPart1 | null;
   otherParts: ReviewPartN[]; // parts 2 and up, in order
   hostsPlusRecordedDur: string | null; // part 2

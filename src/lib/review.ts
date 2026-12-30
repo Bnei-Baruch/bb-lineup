@@ -56,6 +56,13 @@ function partitionSlots(slots: DaySlot[]): Map<number, DaySlot[]> {
   return parts;
 }
 
+/** The parts that are reviewed, in order: 1, 2, and any later part that holds more than filler. */
+function reviewParts(parts: Map<number, DaySlot[]>): number[] {
+  return Array.from(parts.keys())
+    .filter((n) => n === 1 || n === 2 || parts.get(n)!.some((s) => s.lessonId || !FILLER_TYPES.includes(s.slotType)))
+    .sort((x, y) => x - y);
+}
+
 function fmtDate(d: Date | string | null | undefined): string | null {
   if (!d) return null;
   const x = new Date(d);
@@ -222,13 +229,40 @@ async function loadDaySlots(dayId: string): Promise<DaySlot[]> {
 }
 
 /**
+ * Content approval is per part. An approval from when it was one per day (part 0) is copied to each of the day's
+ * parts, and open changes of a part that is no longer reviewed are closed, since nobody could approve them.
+ */
+async function tidyDayReview(dayId: string, parts: number[]): Promise<void> {
+  if (parts.length === 0) return;
+  const old = await prisma.reviewMark.findUnique({ where: { dayId_kind_part: { dayId, kind: "content", part: 0 } } });
+  if (old) {
+    const { status, checked, note, markedBy, markedAt, fingerprint, stale } = old;
+    await prisma.$transaction([
+      ...parts.map((part) =>
+        prisma.reviewMark.upsert({
+          where: { dayId_kind_part: { dayId, kind: "content", part } },
+          create: { dayId, kind: "content", part, status, checked, note, markedBy, markedAt, fingerprint, stale },
+          update: {}, // already copied by an overlapping call
+        }),
+      ),
+      prisma.reviewMark.deleteMany({ where: { dayId, kind: "content", part: 0 } }),
+    ]);
+  }
+  const orphans = { dayId, clearedAt: null, part: { notIn: parts } };
+  if (await prisma.lineupChange.findFirst({ where: orphans, select: { id: true } })) {
+    await prisma.lineupChange.updateMany({ where: orphans, data: { clearedAt: new Date() } });
+  }
+}
+
+/**
  * Compares a day's current review-relevant content with the last stored snapshot. A difference
- * records `LineupChange` rows (orange labels) and resets the day's content approval
+ * records `LineupChange` rows (orange labels) and resets the marks of the changed part(s)
  * ("השיעור השתנה, יש לבדוק שוב"). The first sight of a day only stores a baseline.
  * Called after slot writes and whenever a week is loaded, so a change is never missed.
  */
 export async function syncDayReview(dayId: string): Promise<void> {
   const slots = await loadDaySlots(dayId);
+  await tidyDayReview(dayId, reviewParts(partitionSlots(slots)));
   const snap = daySnapshot(slots);
   const stored = await prisma.dayFingerprint.findUnique({ where: { dayId } });
   const before = stored ? (JSON.parse(stored.snapshot) as DaySnapshot) : null;
@@ -262,13 +296,14 @@ export async function syncDayReview(dayId: string): Promise<void> {
   await prisma.lineupChange.createMany({
     data: changes.map((c) => ({ dayId, kind: c.kind, part: c.part, previous: c.previous })),
   });
-  // The whole-lesson content approval resets; censorship and technical checks reset only for the changed part(s).
+  // Only the changed part(s) reset; the other parts of the day keep their marks.
+  const changedParts = Array.from(new Set(changes.map((c) => c.part)));
   await prisma.reviewMark.updateMany({
-    where: { dayId, kind: "content" },
+    where: { dayId, kind: "content", part: { in: changedParts } },
     data: { status: null, stale: true, fingerprint }, // note/markedBy/markedAt are kept: shown as "previous notes"
   });
   await prisma.reviewMark.deleteMany({
-    where: { dayId, kind: { in: ["censorship", "technical"] }, part: { in: Array.from(new Set(changes.map((c) => c.part))) } },
+    where: { dayId, kind: { in: ["censorship", "technical"] }, part: { in: changedParts } },
   });
   try {
     const queued = changes.map((c) => ({
@@ -366,7 +401,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
       title: def.title,
       date,
       prepared: false,
-      content: null,
+      approvals: [],
       part1: null,
       otherParts: [],
       hostsPlusRecordedDur: null,
@@ -438,9 +473,8 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
 
     // Parts 2 and up: source + hosts + recorded lesson
     let hostsPlusRecorded: number | null = null;
-    const otherParts: ReviewPartN[] = Array.from(parts.keys())
-      .filter((n) => n === 2 || (n > 2 && parts.get(n)!.some((s) => s.lessonId || !FILLER_TYPES.includes(s.slotType))))
-      .sort((x, y) => x - y)
+    const otherParts: ReviewPartN[] = reviewParts(parts)
+      .filter((n) => n >= 2)
       .map((n) => {
         const list = parts.get(n)!;
         const recs = list.filter((s) => RECORDED_TYPES.includes(s.slotType));
@@ -482,7 +516,7 @@ export async function loadWeekReview(weekStartParamStr: string): Promise<WeekRev
     return {
       ...base,
       prepared: true,
-      content: mark("content"),
+      approvals: reviewParts(parts).map((n) => ({ part: n, mark: mark("content", n) })),
       part1,
       otherParts,
       hostsPlusRecordedDur: dur(hostsPlusRecorded),
@@ -529,15 +563,17 @@ export class ReviewStaleError extends Error {}
 export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null> {
   const { dayId, kind, markedBy } = input;
   if (!dayId || !markedBy.trim()) throw new ReviewInputError("dayId and markedBy required");
-  const part = kind === "content" ? 0 : (input.part ?? 1);
-  if (kind === "censorship" && !(Number.isInteger(part) && part >= 1)) throw new ReviewInputError("bad censorship part");
+  // A page opened before approvals were per part sends none: it must reload, not approve the whole day.
+  if (kind === "content" && input.part === undefined) throw new ReviewStaleError("הדף התעדכן — יש לרענן ולסמן שוב");
+  const part = input.part ?? 1;
+  if (!(Number.isInteger(part) && part >= 1)) throw new ReviewInputError("bad part");
   if (kind === "technical" && part !== 1) throw new ReviewInputError("technical check exists for part 1 only");
   if (!["content", "censorship", "technical"].includes(kind)) throw new ReviewInputError("bad kind");
 
   await syncDayReview(dayId); // make sure the stored fingerprint reflects the lesson being marked
   const fp = await prisma.dayFingerprint.findUnique({ where: { dayId } });
   if (kind === "content" && input.status === "approved") {
-    const open = await prisma.lineupChange.findMany({ where: { dayId, clearedAt: null }, select: { id: true } });
+    const open = await prisma.lineupChange.findMany({ where: { dayId, part, clearedAt: null }, select: { id: true } });
     const seen = new Set(input.seenChangeIds ?? []);
     if (open.some((c) => !seen.has(c.id))) throw new ReviewStaleError("השיעור השתנה מאז שהדף נטען — יש לרענן ולבדוק שוב");
   }
@@ -578,7 +614,7 @@ export async function writeMark(input: MarkInput): Promise<ReviewMarkView | null
   });
   if (kind !== "content") await saveChecks(recordings, kind, data, markedBy, row.markedAt);
   if (kind === "content" && data.status === "approved") {
-    await prisma.lineupChange.updateMany({ where: { dayId, clearedAt: null, id: { in: input.seenChangeIds ?? [] } }, data: { clearedAt: new Date() } });
+    await prisma.lineupChange.updateMany({ where: { dayId, part, clearedAt: null, id: { in: input.seenChangeIds ?? [] } }, data: { clearedAt: new Date() } });
   }
   return markView(row);
 }

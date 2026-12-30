@@ -109,14 +109,21 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
     }
   }
 
-  async function setContent(col: ReviewColumn, status: "approved" | "rejected") {
-    const mark = await putMark(col, { kind: "content", action: "toggle", status, seenChangeIds: col.changes.map((c) => c.id) });
+  const withApproval = (c: ReviewColumn, part: number, mark: ReviewMarkView | null): ReviewColumn => ({
+    ...c, approvals: c.approvals.map((a) => (a.part === part ? { ...a, mark } : a)),
+  });
+  async function setContent(col: ReviewColumn, part: number, status: "approved" | "rejected") {
+    const seenChangeIds = col.changes.filter((c) => c.part === part).map((c) => c.id);
+    const mark = await putMark(col, { kind: "content", part, action: "toggle", status, seenChangeIds });
     if (mark === undefined) return;
-    patchColumn(col.key, (c) => ({ ...c, content: mark, changes: mark?.status === "approved" ? [] : c.changes }));
+    patchColumn(col.key, (c) => ({
+      ...withApproval(c, part, mark),
+      changes: mark?.status === "approved" ? c.changes.filter((x) => x.part !== part) : c.changes,
+    }));
   }
-  async function setContentNote(col: ReviewColumn, note: string) {
-    const mark = await putMark(col, { kind: "content", action: "set", status: "rejected", note });
-    if (mark !== undefined) patchColumn(col.key, (c) => ({ ...c, content: mark }));
+  async function setContentNote(col: ReviewColumn, part: number, note: string) {
+    const mark = await putMark(col, { kind: "content", part, action: "set", status: "rejected", note });
+    if (mark !== undefined) patchColumn(col.key, (c) => withApproval(c, part, mark));
   }
   async function setCensorship(col: ReviewColumn, part: number, status: string) {
     const mark = await putMark(col, { kind: "censorship", part, status: status || null });
@@ -148,8 +155,9 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
   const hasHosts = (n: number) => n === 2 || cols.some((c) => c.otherParts.some((p) => p.part === n && p.hostSlotIds.length > 0));
   // part 1 gets a hosts row only in a week where some session has hosts in its first part (e.g. Saturday afternoon)
   const hasPart1Hosts = cols.some((c) => (c.part1?.hostSlotIds.length ?? 0) > 0);
-  // approval + 9 rows of part 1 (10 with hosts) + 6 per later part (5 without hosts) + the two summary rows
-  const bodyRows = 1 + 9 + (hasPart1Hosts ? 1 : 0) + partNumbers.reduce((a, n) => a + (hasHosts(n) ? 6 : 5), 0) + 2;
+  const approvalParts = [1, ...partNumbers];
+  // an approval per part + 9 rows of part 1 (10 with hosts) + 6 per later part (5 without hosts) + the two summary rows
+  const bodyRows = approvalParts.length + 9 + (hasPart1Hosts ? 1 : 0) + partNumbers.reduce((a, n) => a + (hasHosts(n) ? 6 : 5), 0) + 2;
   const prev = weekStartParam(addDays(parseWeekParam(week.weekStart), -7));
   const next = weekStartParam(addDays(parseWeekParam(week.weekStart), 7));
 
@@ -203,35 +211,40 @@ export function ReviewTable({ initial }: { initial: WeekReview }) {
           </tr>
         </thead>
         <tbody>
-          {/* content approval */}
-          <Row label="בדיקה ואישור" cols={cols} rowSpanFor={bodyRows}
-            cell={(c) => {
-              const m = c.content;
-              const tone = m?.status === "approved" ? "bg-green-300" : m?.status === "rejected" ? "bg-red-300" : "";
-              return (
-                <td key={c.key} className={`${CELL} ${tone}`}>
-                  <div className="flex flex-col items-center gap-1">
-                    <button disabled={!canReview} onClick={() => setContent(c, "approved")}
-                      className={`${btn} ${m?.status === "approved" ? "border-green-700 bg-green-700 text-white" : "border-blue-300 bg-white text-blue-800 hover:bg-blue-50"}`}>מאושר</button>
-                    <button disabled={!canReview} onClick={() => setContent(c, "rejected")}
-                      className={`${btn} ${m?.status === "rejected" ? "border-red-700 bg-red-700 text-white" : "border-blue-300 bg-white text-blue-800 hover:bg-blue-50"}`}>לא מאושר</button>
-                    {m?.status === "rejected" && (
-                      <NoteBox key={m.markedAt} value={m.note ?? ""} disabled={!canReview} onSave={(v) => setContentNote(c, v)} />
-                    )}
-                    {!m?.status && (m?.stale || c.changes.length > 0) && <div className="text-[11px] font-semibold text-orange-700">השיעור השתנה, יש לבדוק שוב</div>}
-                    {!m?.status && m?.note && (
-                      <div className="w-full">
-                        <div className="text-[11px] font-semibold text-slate-600">הערות קודמות</div>
-                        <textarea readOnly dir="rtl" rows={3} value={m.note} className="w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-1 py-0.5 text-base text-slate-700 md:text-xs" />
-                        <Stamp m={m} />
-                      </div>
-                    )}
-                    {m?.status && <Stamp m={m} />}
-                  </div>
-                </td>
-              );
-            }}
-          />
+          {/* content approval, one row per part */}
+          {approvalParts.map((n, i) => (
+            <Row key={n} label={<>בדיקה ואישור<div className="text-[11px] font-normal">חלק {n}</div></>} cols={cols} rowSpanFor={i === 0 ? bodyRows : undefined}
+              cell={(c) => {
+                const approval = c.approvals.find((a) => a.part === n);
+                if (!approval) return null;
+                const m = approval.mark;
+                const changed = c.changes.some((x) => x.part === n);
+                const tone = m?.status === "approved" ? "bg-green-300" : m?.status === "rejected" ? "bg-red-300" : "";
+                return (
+                  <td key={c.key} className={`${CELL} ${tone}`}>
+                    <div className="flex flex-col items-center gap-1">
+                      <button disabled={!canReview} onClick={() => setContent(c, n, "approved")}
+                        className={`${btn} ${m?.status === "approved" ? "border-green-700 bg-green-700 text-white" : "border-blue-300 bg-white text-blue-800 hover:bg-blue-50"}`}>מאושר</button>
+                      <button disabled={!canReview} onClick={() => setContent(c, n, "rejected")}
+                        className={`${btn} ${m?.status === "rejected" ? "border-red-700 bg-red-700 text-white" : "border-blue-300 bg-white text-blue-800 hover:bg-blue-50"}`}>לא מאושר</button>
+                      {m?.status === "rejected" && (
+                        <NoteBox key={m.markedAt} value={m.note ?? ""} disabled={!canReview} onSave={(v) => setContentNote(c, n, v)} />
+                      )}
+                      {!m?.status && (m?.stale || changed) && <div className="text-[11px] font-semibold text-orange-700">השיעור השתנה, יש לבדוק שוב</div>}
+                      {!m?.status && m?.note && (
+                        <div className="w-full">
+                          <div className="text-[11px] font-semibold text-slate-600">הערות קודמות</div>
+                          <textarea readOnly dir="rtl" rows={3} value={m.note} className="w-full resize-y rounded-md border border-slate-300 bg-slate-50 px-1 py-0.5 text-base text-slate-700 md:text-xs" />
+                          <Stamp m={m} />
+                        </div>
+                      )}
+                      {m?.status && <Stamp m={m} />}
+                    </div>
+                  </td>
+                );
+              }}
+            />
+          ))}
 
           {/* part 1 */}
           <Row label="חלק 1" cols={cols} labelClass={PART} cellClass={PART} cell={(c) => c.part1 && <td key={c.key} className={PART}>{c.part1.title ?? "חלק 1"}</td>} />
