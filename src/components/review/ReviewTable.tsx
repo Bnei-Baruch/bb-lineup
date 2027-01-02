@@ -3,7 +3,7 @@
 import { cloneElement, Fragment, isValidElement, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy } from "lucide-react";
 import { useAuth } from "@/components/providers/KeycloakProvider";
 import { addDays, weekStartParam, parseWeekParam } from "@/lib/dates";
 import { formatDurationSec } from "@/lib/time";
@@ -55,11 +55,54 @@ function Links({ links }: { links: ReviewLinks }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-1">
       {shown.map(([label, url]) => (
-        <a key={label} href={url!} target="_blank" rel="noreferrer" className="rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-700 hover:bg-blue-200 hover:text-blue-800">
-          {label}
-        </a>
+        <span key={label} className="inline-flex items-stretch rounded bg-blue-100 text-xs text-blue-700">
+          <a href={url!} target="_blank" rel="noreferrer" className="flex items-center rounded-r px-2 py-1.5 hover:bg-blue-200 hover:text-blue-800 md:px-1.5 md:py-0.5">
+            {label}
+          </a>
+          <CopyLink url={url!} label={label} />
+        </span>
       ))}
     </div>
+  );
+}
+
+/** navigator.clipboard exists only on https/localhost, so plain-http access needs the textarea fallback. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.readOnly = true; // no on-screen keyboard on phones
+    area.style.cssText = "position:fixed;top:0;opacity:0";
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
+function CopyLink({ url, label }: { url: string; label: string }) {
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  useEffect(() => {
+    if (!result) return;
+    const t = setTimeout(() => setResult(null), 2000);
+    return () => clearTimeout(t);
+  }, [result]);
+  const title = `העתקת הקישור: ${label}`;
+
+  return (
+    <button type="button" title={title} aria-label={title}
+      onClick={async () => setResult((await copyText(new URL(url, window.location.href).href)) ? "copied" : "failed")}
+      className="relative flex min-w-8 items-center justify-center rounded-l border-r border-blue-300 px-1.5 hover:bg-blue-200 hover:text-blue-800 md:min-w-0 md:px-1">
+      {result === "copied" ? <Check className="h-3.5 w-3.5 text-green-700" /> : <Copy className="h-3.5 w-3.5" />}
+      <span role="status" className={result ? `absolute bottom-full left-1/2 z-40 mb-1 -translate-x-1/2 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-white ${result === "copied" ? "bg-green-700" : "bg-red-700"}` : "sr-only"}>
+        {result === "copied" ? "הועתק" : result === "failed" ? "ההעתקה נכשלה" : ""}
+      </span>
+    </button>
   );
 }
 
